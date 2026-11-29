@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createStandaloneDownloads,canonicalTikTokWork,resolveTikTokWork} from '../extension/lib/standalone.js';
+import {createStandaloneDownloads,mediaFilename,canonicalTikTokWork,resolveTikTokWork} from '../extension/lib/standalone.js';
 await import('../extension/tracecut/shared/parser.js');
 function harness(items=[]) {
   const calls=[];
@@ -47,4 +47,14 @@ test('TikTok discovery rejects stale metadata and waits for a real player identi
 test('direct TikTok work discovery does not depend on feed metadata', async () => {
   const url='https://www.tiktok.com/@a/video/123';
   assert.equal((await resolveTikTokWork({url},async()=>assert.fail('should use canonical work'))).url,url);
+});
+
+test('video filenames preserve the caption and bound UTF-8 bytes safely', () => {
+  assert.equal(mediaFilename('冬天也不能放弃锻炼','TikTok-123'),'冬天也不能放弃锻炼.mp4');
+  assert.equal(mediaFilename('a/b:c?*','fallback'),'a_b_c__.mp4');
+  assert.equal(mediaFilename('  ... ','TikTok-123'),'TikTok-123.mp4');
+  assert.equal(mediaFilename('CON','fallback'),'TikTok_CON.mp4');
+  const filename = mediaFilename('中文😀'.repeat(200),'fallback');
+  assert.ok(new TextEncoder().encode(filename).length <= 184);
+  assert.ok(!filename.includes('\ufffd'));
 });

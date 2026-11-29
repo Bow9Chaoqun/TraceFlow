@@ -1,3 +1,4 @@
+import { mediaFilename } from '../../lib/standalone.js';
 import { downloadLedger } from '../../lib/download-ledger.js';
 import '../shared/parser.js';
 import './platform-media.js';
@@ -307,6 +308,7 @@ async function prepareTikTokFile(id, preferredUrl) {
   try {
     item = JSON.parse(script?.textContent || '{}').__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
   } catch { /* The player can still provide the source. */ }
+  let title = String(item?.id) === id && typeof item.desc === 'string' ? item.desc.trim() : '';
   if (String(item?.id) === id) {
     candidates.add(item.video?.playAddr);
     for (const bitrate of item.video?.bitrateInfo || []) {
@@ -318,6 +320,8 @@ async function prepareTikTokFile(id, preferredUrl) {
     .find(el => /^xgwrapper-\d+-(\d+)$/.exec(el.id)?.[1] === id);
   const player = wrapper?.matches('video') ? wrapper : wrapper?.querySelector('video');
   if (player) {
+    const card = wrapper.closest('[data-e2e="recommend-list-item-container"],article');
+    if (!title) title = card?.querySelector('[data-e2e="video-desc"],[data-e2e="browse-video-desc"]')?.textContent?.trim() || '';
     candidates.add(player.currentSrc);
     candidates.add(player.src);
     for (const source of player.querySelectorAll('source[src]')) candidates.add(source.src);
@@ -343,13 +347,13 @@ async function prepareTikTokFile(id, preferredUrl) {
       if (await blob.slice(4,8).text() !== 'ftyp') continue;
       const url = URL.createObjectURL(blob);
       setTimeout(() => URL.revokeObjectURL(url),120000);
-      return {url};
+      return {url,title};
     } catch (error) {
       if (candidate.startsWith('https://')) failedUrls.push(candidate);
       reason = '读取 TikTok 播放器媒体失败：' + error.message;
     }
   }
-  return {error:reason, failedUrls};
+  return {error:reason, failedUrls, title};
 }
 
 function isTikTokDownloadUrl(value) {
@@ -364,7 +368,9 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
   if (!id || FBIGParser.detectPlatform(url) !== 'tiktok') throw new Error('需要 TikTok 单条作品链接');
   const preferredUrl = isTikTokDownloadUrl(videoUrl) ? videoUrl : null;
   const date = FBIGParser.formatDateResult(FBIGParser.extractTikTokSnowflakeUnix(id), '视频 ID');
-  const filename = ['tk', date?.ymd, id].filter(Boolean).join('-') + '.mp4';
+  const fallback = ['TikTok', date?.ymd, id].filter(Boolean).join('-');
+  let title = '';
+  let filename = mediaFilename('',fallback);
   const openTabs = await chrome.tabs.query({url:'https://*.tiktok.com/*'});
   const source = openTabs.find(tab => tab.id === sourceTabId && FBIGParser.extractTargetId(tab.url) === id);
   const matchingTab = openTabs.find(tab => FBIGParser.extractTargetId(tab.url) === id);
@@ -383,7 +389,7 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
         try {
           const downloadId = await chrome.downloads.download({url:candidate, filename, conflictAction:'uniquify'});
           await waitBrowserFile(downloadId);
-          return {ok:true, downloadId};
+          return {ok:true, downloadId, title};
         } catch (error) { downloadError = error; }
       }
     }
@@ -392,7 +398,9 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
         target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null]
       });
       if (frame?.error) throw new Error(frame.error.message || '读取播放器脚本失败');
-      return frame?.result;
+      const result = frame?.result;
+      if (result?.title) { title = result.title; filename = mediaFilename(title,fallback); }
+      return result;
     }
     let media = tab ? await readPlayer(preferredUrl) : null;
     if (!media?.url) {
@@ -421,7 +429,7 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
     // Keep the originating document alive until the browser accepts its blob.
     const downloadId = await downloadPageBlob(tab.id,media.url,filename);
     await waitBrowserFile(downloadId);
-    return {ok:true,downloadId};
+    return {ok:true,downloadId,title};
   } finally {
     if (createdTab) await chrome.tabs.remove(createdTab.id).catch(() => {});
   }
@@ -465,7 +473,7 @@ function downloadPageBlob(tabId, blobUrl, filename) {
 // A request ID belongs to one button click in the initiating tab.
 async function trackPageDownload(result, message, tabId) {
   const ids = [...(result?.downloads || []).map(file => file.id), result?.downloadId].filter(Number.isInteger);
-  await Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...(message.title ? {title:message.title} : {})})));
+  await Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})})));
 
   if (!result?.ok) return result;
   if (!ids.length) return {ok:false, label:'失败'};
