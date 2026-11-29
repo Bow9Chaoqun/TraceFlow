@@ -123,7 +123,11 @@ impl Core {
     /// 指定外部程序怎么找、能不能跑（手机端：Android 的原生库目录、iOS 的进程内实现，见 `tools::Runner`）
     pub async fn open_with(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
         o.paths.ensure()?;
-        let settings = Settings::load(&o.paths.settings());
+        let mut settings = Settings::load(&o.paths.settings());
+        if o.restore && settings.llm_base_url.trim().is_empty() && settings.llm_model.trim().is_empty() && crate::codex::executable().is_some() {
+            settings.llm_base_url = "codex://local".into();
+            settings.llm_model = "default".into();
+        }
         // 界面语言：这个进程里生成的任务记录、错误说法都用它（i18n.rs）
         crate::i18n::apply(&settings.language);
         let tools = Toolbox::from_settings(&settings, o.sidecar_dir.clone(), Some(o.paths.data.clone())).with_runner(runner.clone());
@@ -885,6 +889,24 @@ impl Core {
             }
         }
         let job = h.snapshot();
+        // Session-bound TikTok media is read by the browser, never a stale signed CDN request.
+        let source = job.req.page_url.as_deref().unwrap_or(&job.url);
+        let browser_source = url::Url::parse(source).ok().filter(|u| u.scheme() == "https" && u.host_str().is_some_and(|h|h == "tiktok.com" || h.ends_with(".tiktok.com")) && u.path().contains("/video/"));
+        if let Some(source) = browser_source.filter(|_|self.extension_status().connected && !job.req.audio_only && job.req.preset.is_none() && job.req.format.as_deref().is_none_or(|f| f == "MP4" || f == "保持原格式")) {
+            h.update(|j| { j.phase = Phase::Dl; j.speed = 0.0; });
+            let paths = self.download_with_browser(source.as_str()).await?;
+            let mut first = None;
+            for path in paths {
+                let receipt = self.sync_browser_download(&path,source.as_str(),&job.title).await?;
+                let id = receipt["id"].as_i64().ok_or_else(||anyhow!("Downloaded file is missing"))?;
+                if first.is_none() { first = Some((path,id)); }
+            }
+            let (path,asset_id) = first.ok_or_else(||anyhow!("Browser returned no files"))?;
+            let media = crate::ffmpeg::probe(&ctx.tools,&path).await?;
+            h.update(|j| { j.path = Some(path.clone()); j.asset_id = Some(asset_id); });
+            self.finish_done(&h,&path,asset_id,Some(&media));
+            return Ok(());
+        }
         // 登录状态：这次带不带、带哪一份（见 login.rs）。YouTube 只有这个任务报过要登录 / 要验证以后才带
         ctx.auth = self.auth_for(&job, job.needs_login).await;
         self.note_auth(&h, &ctx.auth, &job);

@@ -11,7 +11,7 @@ import { useApp } from "@/lib/store";
 import { copyWithToast } from "@/shell/actions";
 import { exportSkill, mcpCommandOf, setMcpOn } from "./act";
 import { useConfigWriter } from "./ConfigWrite";
-import { claudeCodeLine, clientName, clientNote, configJson, normTool, shortPath, shq, targetName, toolLabel, type AgentInfo, type Client, type Target } from "./model";
+import { codexLine, claudeCodeLine, clientName, clientNote, configJson, normTool, shortPath, shq, targetName, toolLabel, type AgentInfo, type Client, type Target } from "./model";
 
 /* ---------------- 允许使用 + 连上来的 AI 助手 ---------------- */
 
@@ -60,12 +60,12 @@ const HINT: Record<"claude" | "cursor", Key> = {
   cursor: N_("也可以在 Cursor 的「设置 › MCP」里添加，或者点「一键写入」。改完要重启 Cursor。"),
 };
 
-const TARGETS: Target[] = ["claude", "cursor", "code", "skill"];
+const TARGETS: Target[] = ["codex", "claude", "cursor", "code", "skill"];
 
 export function Connect({ info }: { info: AgentInfo | null }) {
   const [target, setTarget] = useState<Target>(() => {
-    const v = getPref<string>("agentTarget", "claude");
-    return (TARGETS as string[]).includes(v) ? (v as Target) : "claude";
+    const v = getPref<string>("agentTarget", "codex");
+    return (TARGETS as string[]).includes(v) ? (v as Target) : "codex";
   });
   // 一键写入（先给用户看会改什么，确认了再写）：和上手引导共用
   const writer = useConfigWriter(info);
@@ -96,6 +96,13 @@ export function Connect({ info }: { info: AgentInfo | null }) {
         </div>
       </>
     );
+  } else if (target === "codex") {
+    body = <>
+      <CodeBlock language="bash" filename="Codex" code={codexLine(cmd)} copyable={false} />
+      <div className="cp-connect-foot"><p>{t("连接 Codex 后，可以用自然语言下载、检索、整理素材、剪辑和处理字幕。内置 AI 默认使用本机已登录的 Codex；也可在设置中选择 OpenAI API。")}</p>
+        <Button variant="secondary" size="sm" className="cp-pill" onClick={() => copyWithToast(codexLine(cmd), t("已复制"), t("粘贴到终端里运行"))}>{t("复制")}</Button>
+      </div>
+    </>;
   } else if (target === "code") {
     body = (
       <>

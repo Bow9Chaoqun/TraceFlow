@@ -258,5 +258,6 @@
   },
   "移动到{dir}": "Déplacer vers {dir}",
   "保存到{dir}": "Enregistrer dans {dir}",
-  "命令行": "Ligne de commande"
+  "命令行": "Ligne de commande",
+  "连接 Codex 后，可以用自然语言下载、检索、整理素材、剪辑和处理字幕。内置 AI 默认使用本机已登录的 Codex；也可在设置中选择 OpenAI API。": "Connectez Codex pour télécharger, rechercher, organiser et monter des médias et traiter les sous-titres en langage naturel. L’IA intégrée utilise par défaut votre session locale Codex. Vous pouvez aussi choisir l’API OpenAI dans les réglages."
 }

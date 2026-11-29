@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="only light">
   <title>溯光 TraceFlow</title>
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -11,9 +11,9 @@
   <div class="shell">
     <header class="topbar">
       <div class="brand">
-        <img src="../icons/icon-48.png" alt="" width="24" height="24" class="brand-mark">
+        <img src="../../icons/48.png" alt="" width="24" height="24" class="brand-mark">
         <div class="brand-text">
-          <span class="brand-name">溯光</span>
+          <h1 class="brand-name">溯光</h1>
           <span class="brand-en">TraceFlow</span>
         </div>
       </div>
@@ -41,7 +41,7 @@
         aria-selected="true"
         aria-controls="pane-lookup"
       >
-        链接解析
+        解析
       </button>
       <button
         type="button"
@@ -54,27 +54,28 @@
         采集库
         <span id="collected-count" class="count-badge">0</span>
       </button>
+      <button type="button" role="tab" id="tab-downloads" class="nav-tab" aria-selected="false" aria-controls="pane-downloads" tabindex="-1">下载记录</button>
     </nav>
 
     <main class="workspace-body">
       <section class="pane" aria-labelledby="browser-media-heading">
-        <div class="sublist-header"><span id="browser-media-heading" class="sublist-title">本页媒体 · 独立下载</span><button type="button" id="media-refresh" class="ghost-action">刷新</button></div>
+        <div class="sublist-header"><span id="browser-media-heading" class="sublist-title">本页媒体</span><button type="button" id="media-refresh" class="ghost-action">刷新</button></div>
         <ul id="browser-media" class="log-list scroller"></ul>
         <p id="browser-media-status" class="notice hidden" role="status"></p>
-        <button type="button" id="desktop-tools" class="ghost-action">本地素材库与 AI 工具</button>
       </section>
       <section id="pane-lookup" role="tabpanel" aria-labelledby="tab-lookup" class="pane">
+        <label class="input-label" for="url-input">作品链接或分享口令</label>
         <form id="lookup-form" class="lookup-bar" novalidate>
           <input
             id="url-input"
             type="text"
-            placeholder="粘贴抖音、快手、小红书、TK、IG、FB 或 X 链接/口令"
+            placeholder="粘贴链接或分享口令"
             aria-label="社交媒体视频或图文链接与分享口令"
             autocomplete="off"
           >
           <button type="button" id="local-download-btn" class="solid-btn hidden">下载作品</button>
           <button type="button" id="download-any-btn" class="solid-btn">下载链接</button>
-          <button type="submit" id="lookup-btn" class="solid-btn">解析</button>
+          <button type="submit" id="lookup-btn" class="secondary-btn">解析</button>
         </form>
 
         <label class="flat-check" for="tab-fallback-chk">
@@ -86,14 +87,16 @@
         <div id="lookup-status" class="notice hidden" role="status"></div>
         <div id="lookup-result" class="readout-panel hidden"></div>
 
+        <details class="history-details"><summary>近期解析</summary>
         <div class="sublist-header">
-          <span class="sublist-title">近期手动解析</span>
+          <span class="sublist-title">解析历史</span>
           <button type="button" id="clear-history-btn" class="ghost-action" disabled>清空解析记录</button>
         </div>
         <div id="history-clear-status" role="status"></div>
         <ul id="history-list" class="log-list scroller is-empty">
           <li class="empty-hint">支持直接粘贴海内外七大平台链接或分享口令</li>
         </ul>
+        </details>
       </section>
 
       <section id="pane-archive" role="tabpanel" aria-labelledby="tab-archive" class="pane hidden">
@@ -109,7 +112,16 @@
           <li class="empty-hint">浏览视频或图文时，精确发布日期与链接会自动归档于此</li>
         </ul>
       </section>
+      <section id="pane-downloads" class="pane hidden" role="tabpanel" aria-labelledby="tab-downloads" aria-label="下载与入库记录">
+        <div class="sublist-header"><span class="sublist-title">下载记录</span><button type="button" id="download-record-refresh" class="ghost-action">同步入库</button></div>
+        <p class="sync-note">下载完成后自动登记素材库。应用关闭时先保留记录，下次打开后同步。</p>
+        <ul id="download-record-list" class="log-list scroller" aria-live="polite"></ul>
+      </section>
     </main>
+    <footer class="workspace-footer">
+      <span>本地文件与素材库同步</span>
+      <div class="desktop-actions"><button type="button" id="desktop-tools" class="ghost-action">素材库</button><button type="button" id="desktop-ai" class="ghost-action">AI 助手</button></div>
+    </footer>
   </div>
 
   <script src="../shared/parser.js"></script>

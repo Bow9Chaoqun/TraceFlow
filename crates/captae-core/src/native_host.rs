@@ -1247,6 +1247,14 @@ impl Host {
             }
             // 交完了：桌面端放进素材库。回 {id}（挪完了）或 {pending: true}（还在挪，插件过一会儿再问），见 web.rs。
             // launch：Captae 没开就打开它（复刻整站收尾时 Captae 关掉了，卡片上的「打开 Captae 并放进素材库」）；存网页不带，没开时插件改存下载文件夹
+            "browser-work" => {
+                let c = self.app().await.ok_or_else(not_running)?;
+                c.browser_work(m).await
+            }
+            "browser-sync" => {
+                let c = self.app().await.ok_or_else(not_running)?;
+                c.browser_sync(m).await
+            }
             "web-import" => {
                 let c = if m["launch"].as_bool() == Some(true) { ensure_app(paths).await } else { self.app().await }.ok_or_else(not_running)?;
                 c.web_import(&json!({"session": m["session"], "kind": m["kind"], "meta": m["meta"]})).await

@@ -477,13 +477,7 @@ pub async fn whisper(core: &Core, media: &Path, lang: Option<&str>, model: &str,
 /// 用设置里的「AI 模型」（OpenAI 兼容接口，llm.rs）逐批翻译，保持时间轴不变。
 pub async fn translate(core: &Core, cues: &[Cue], to: &str) -> Result<Vec<Cue>> {
     let s = core.settings();
-    if s.llm_base_url.trim().is_empty() {
-        bail!(tr!("还没有设置 AI 模型，在设置里填一个 OpenAI 兼容的地址（本地 Ollama 也可以）"));
-    }
-    if s.llm_model.trim().is_empty() {
-        bail!(tr!("还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）"));
-    }
-    let llm = crate::llm::Llm::from_settings(&s).expect("地址和模型都有");
+    let llm = crate::llm::Llm::from_settings(&s).ok_or_else(|| anyhow!(tr!("还没有设置 AI 模型，在设置里填一个 OpenAI 兼容的地址（本地 Ollama 也可以）")))?;
     translate_with(&core.http(), &llm, cues, to).await
 }
 

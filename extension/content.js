@@ -449,29 +449,13 @@
         h('div', { class: 'cx-wait' }, spinner(), status));
       el._busy = true;
       dockIn(el);
-      const blob = await site.fetchBrowserVideo(urls, { signal: ac.signal });
-      // 切换作品后不要把旧播放器的文件冠上新作品的标题。
-      if (ownerOf(v)?.key !== own.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
-      if (cancelled) return;
-      if (!desktop) {
-        const filename = (m.name || own.key).replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').slice(0, 120) + '.mp4';
-        saveFile(blob, filename);
-        el._busy = false;
-        el.replaceChildren(
-          topBar(tr('下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
-          note('ok', 'done', tr('「{file}」在浏览器的下载文件夹里。', { file: filename })));
-        autoClose(el, 8000);
-        return;
-      }
-      status.textContent = tr('正在放进素材库…');
-      const result = await toCaptae('video', { title: m.name, name: m.name, url: m.url, duration: m.browser.duration },
-        [{ path: 'video.mp4', blob, signal: ac.signal }]);
+      // All entry points share the durable browser receipt and library synchronisation.
+      await send({ t: 'tracecut-download', url: m.url });
       if (cancelled) return;
       el._busy = false;
       el.replaceChildren(
         topBar(tr('下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
-        mediaRow(m.name, m.dur, m.img, 'video').el,
-        h('div', { class: 'cx-foot' }, btn(tr('在 Captae 里查看'), () => { dockOut(el); open({ asset: result.id }); }, { primary: true })));
+        mediaRow(m.name, m.dur, m.img, 'video').el);
       autoClose(el, 8000);
     } catch (e) {
       dockOut(el);

@@ -529,7 +529,6 @@ function Shell({ conn, onGear, onOpen, loading, children }: { conn: Conn | null;
       </header>
       {children}
       <footer className="xp-foot">
-        <button type="button" className="xp-link" onClick={() => { send({ t: "tracecut-open" }).then(closePopup).catch(() => undefined); }}>TraceCut</button>
         {onOpen && conn === "ok" && (
           <button type="button" className="xp-link" onClick={onOpen}>
             {t("打开 Captae")}

@@ -126,8 +126,8 @@ export function clientNote(c: Client, label: (tool: string) => string): string {
 
 /* ---------------- 连接你的 AI 助手 ---------------- */
 
-export type Target = "claude" | "cursor" | "code" | "skill";
-export const TARGET_NAME: Record<Target, string> = { claude: "Claude Desktop", cursor: "Cursor", code: "Claude Code", skill: N_("其他 AI 助手") };
+export type Target = "codex" | "claude" | "cursor" | "code" | "skill";
+export const TARGET_NAME: Record<Target, string> = { codex: "Codex", claude: "Claude Desktop", cursor: "Cursor", code: "Claude Code", skill: N_("其他 AI 助手") };
 /** 显示用的名字：产品名原样，「其他 AI 助手」按界面语言 */
 export const targetName = (x: Target): string => tAny(TARGET_NAME[x]);
 
@@ -139,6 +139,8 @@ export const configJson = (cmd: string) => tidyJson(JSON.stringify({ mcpServers:
 
 /** 命令行里的一个参数：有空格或特殊字符就加单引号 */
 export const shq = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+export const codexLine = (cmd: string) => `codex mcp add captae -- ${shq(cmd)} mcp --stdio`;
 
 export const claudeCodeLine = (cmd: string) => `claude mcp add captae -- ${shq(cmd)} mcp --stdio`;
 

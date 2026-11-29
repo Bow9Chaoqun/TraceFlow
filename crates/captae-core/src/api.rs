@@ -301,6 +301,18 @@ async fn web_import(State(s): State<AppState>, h: HeaderMap, Json(b): Json<WebIm
     }
 }
 
+async fn browser_work(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, StatusCode> {
+    authed(&s, &h)?;
+    Ok(Json(s.core.poll_browser_work(&b)))
+}
+
+async fn browser_sync(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, Response> {
+    authed(&s, &h).map_err(IntoResponse::into_response)?;
+    let path = b["path"].as_str().unwrap_or_default();
+    s.core.sync_browser_download(std::path::Path::new(path), b["url"].as_str().unwrap_or_default(), b["title"].as_str().unwrap_or_default()).await
+        .map(Json).map_err(|e| ApiError(e).into_response())
+}
+
 #[derive(Deserialize)]
 struct WebOpenBody {
     id: i64,
@@ -394,6 +406,8 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         .route("/v1/probe", post(probe))
         .route("/v1/hello", post(hello))
         .route("/v1/focus", post(focus))
+        .route("/v1/browser/work", post(browser_work))
+        .route("/v1/browser/sync", post(browser_sync))
         .route("/v1/web/import", post(web_import))
         .route("/v1/web/open", post(web_open))
         .route("/v1/web/sites", get(web_sites))
@@ -500,6 +514,12 @@ impl Client {
     }
     pub async fn task(&self, id: u64) -> Result<Value> {
         self.get(&format!("/v1/tasks/{id}")).await
+    }
+    pub async fn browser_work(&self, v: &Value) -> Result<Value> {
+        self.post("/v1/browser/work", v).await
+    }
+    pub async fn browser_sync(&self, v: &Value) -> Result<Value> {
+        self.post("/v1/browser/sync", v).await
     }
     pub async fn web_import(&self, v: &Value) -> Result<Value> {
         self.post("/v1/web/import", v).await

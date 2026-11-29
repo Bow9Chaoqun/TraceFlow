@@ -179,6 +179,7 @@ fn http_error(code: u16, body: &str) -> HttpError {
 
 /// 问一次。要 JSON 而服务不认 `response_format` 时（回 400），去掉它再问一次
 pub async fn chat(http: &reqwest::Client, llm: &Llm, c: &Chat) -> Result<Reply> {
+    if llm.base_url == "codex://local" { return crate::codex::chat(&llm.model, c).await; }
     match send(http, llm, c, c.json).await {
         Err(e) if c.json && e.downcast_ref::<HttpError>().is_some_and(|h| h.status == 400) => send(http, llm, c, false).await,
         r => r,

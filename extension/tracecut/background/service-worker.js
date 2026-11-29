@@ -1,3 +1,4 @@
+import { downloadLedger } from '../../lib/download-ledger.js';
 import '../shared/parser.js';
 import './platform-media.js';
 const PlatformMedia = createTraceCutPlatformMedia(findPageGallery);
@@ -365,7 +366,7 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
   const date = FBIGParser.formatDateResult(FBIGParser.extractTikTokSnowflakeUnix(id), '视频 ID');
   const filename = ['tk', date?.ymd, id].filter(Boolean).join('-') + '.mp4';
   const openTabs = await chrome.tabs.query({url:'https://*.tiktok.com/*'});
-  const source = openTabs.find(tab => tab.id === sourceTabId);
+  const source = openTabs.find(tab => tab.id === sourceTabId && FBIGParser.extractTargetId(tab.url) === id);
   const matchingTab = openTabs.find(tab => FBIGParser.extractTargetId(tab.url) === id);
   const canonical = new URL(url);
   const hasWorkLink = canonical.protocol === 'https:' &&
@@ -381,6 +382,7 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
         tried.add(candidate);
         try {
           const downloadId = await chrome.downloads.download({url:candidate, filename, conflictAction:'uniquify'});
+          await waitBrowserFile(downloadId);
           return {ok:true, downloadId};
         } catch (error) { downloadError = error; }
       }
@@ -388,7 +390,8 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
     async function readPlayer(preferred) {
       const [frame] = await chrome.scripting.executeScript({
         target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null]
-      }).catch(() => []);
+      });
+      if (frame?.error) throw new Error(frame.error.message || '读取播放器脚本失败');
       return frame?.result;
     }
     let media = tab ? await readPlayer(preferredUrl) : null;
@@ -404,7 +407,8 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
         if (current.url && new URL(current.url).pathname === '/404') break;
         if (FBIGParser.extractTargetId(current.url) === id) {
           const result = await readPlayer();
-          if (result) { media = result; break; }
+          if (result) media = result;
+          if (result?.url) break;
         }
         await delay(400);
       }
@@ -416,10 +420,22 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
     }
     // Keep the originating document alive until the browser accepts its blob.
     const downloadId = await downloadPageBlob(tab.id,media.url,filename);
+    await waitBrowserFile(downloadId);
     return {ok:true,downloadId};
   } finally {
     if (createdTab) await chrome.tabs.remove(createdTab.id).catch(() => {});
   }
+}
+
+async function waitBrowserFile(id) {
+  const started = Date.now();
+  while (Date.now() - started < 300000) {
+    const [file] = await chrome.downloads.search({id});
+    if (file?.state === 'complete') return;
+    if (!file || file.state === 'interrupted') throw new Error('浏览器下载失败：' + (file?.error || '记录已丢失'));
+    await delay(400);
+  }
+  throw new Error('浏览器下载超时');
 }
 
 function downloadPageBlob(tabId, blobUrl, filename) {
@@ -448,8 +464,10 @@ function downloadPageBlob(tabId, blobUrl, filename) {
 
 // A request ID belongs to one button click in the initiating tab.
 async function trackPageDownload(result, message, tabId) {
-  if (!result?.ok || !message.progressId || tabId == null) return result;
-  const ids = result.downloads?.map(entry => entry.id) ?? [result.downloadId];
+  const ids = [...(result?.downloads || []).map(file => file.id), result?.downloadId].filter(Number.isInteger);
+  await Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...(message.title ? {title:message.title} : {})})));
+
+  if (!result?.ok) return result;
   if (!ids.length) return {ok:false, label:'失败'};
   const started = Date.now();
   let lastChange = started;
@@ -468,11 +486,11 @@ async function trackPageDownload(result, message, tabId) {
     }
     const percent = complete === ids.length ? 100 : gallery ? Math.min(99, Math.round(complete / ids.length * 100)) :
       first.totalBytes > 0 ? Math.min(99, Math.floor(first.bytesReceived / first.totalBytes * 100)) : 0;
-    if (percent !== previousPercent) {
+    if (percent !== previousPercent && message.progressId && tabId != null) {
       await chrome.tabs.sendMessage(tabId, {type:'DOWNLOAD_PROGRESS', progressId:message.progressId, percent});
       previousPercent = percent;
     }
-    if (complete === ids.length) return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'};
+    if (complete === ids.length) { await downloadLedger.reconcile(); return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'}; }
     if (Date.now() - lastChange >= 15000) break;
     await delay(600);
   }
@@ -592,7 +610,9 @@ export async function downloadTraceCutWork(rawUrl, tabId) {
     result = {ok:true,downloads:files};
   }
   if (!result?.ok) throw new Error(result?.label || result?.error || '下载失败');
-  const complete = await trackPageDownload(result, {progressId:crypto.randomUUID()}, tabId);
+  const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
+  await Promise.all(ids.map(id => downloadLedger.remember(id,{url})));
+  const complete = await trackPageDownload(result, {url,progressId:crypto.randomUUID()}, tabId);
   if (!complete?.ok) throw new Error(complete?.label || '下载失败');
   return complete;
 }

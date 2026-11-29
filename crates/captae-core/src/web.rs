@@ -29,6 +29,56 @@ pub fn incoming(paths: &Paths) -> PathBuf {
     paths.data.join("incoming")
 }
 
+#[derive(Clone)]
+struct BrowserWork {
+    root: PathBuf,
+    url: String,
+    claimed: bool,
+    result: Option<std::result::Result<Vec<PathBuf>, String>>,
+}
+fn browser_work() -> &'static Mutex<HashMap<String, BrowserWork>> {
+    static WORK: OnceLock<Mutex<HashMap<String, BrowserWork>>> = OnceLock::new();
+    WORK.get_or_init(Default::default)
+}
+struct WorkGuard(String);
+impl Drop for WorkGuard { fn drop(&mut self) { browser_work().lock().unwrap().remove(&self.0); } }
+
+/// A request can be claimed by only one browser, so Chrome + Edge cannot duplicate it.
+impl Core {
+    pub fn poll_browser_work(&self, request: &serde_json::Value) -> serde_json::Value {
+        let mut work = browser_work().lock().unwrap();
+        if let Some(token) = request["done"].as_str() {
+            if let Some(item) = work.get_mut(token).filter(|w|w.root == self.paths.data && w.claimed && w.result.is_none()) {
+                item.result = Some(if let Some(error) = request["error"].as_str() { Err(error.chars().take(1500).collect()) }
+                    else { Ok(request["paths"].as_array().into_iter().flatten().filter_map(|v|v.as_str().map(PathBuf::from)).take(100).collect()) });
+            }
+            return serde_json::json!({});
+        }
+        if let Some((token, item)) = work.iter_mut().find(|(_,w)|w.root == self.paths.data && !w.claimed) {
+            item.claimed = true;
+            return serde_json::json!({"token":token,"url":item.url});
+        }
+        serde_json::json!({})
+    }
+
+    pub async fn download_with_browser(&self, url: &str) -> Result<Vec<PathBuf>> {
+        let token = format!("{:032x}",rand::random::<u128>());
+        browser_work().lock().unwrap().insert(token.clone(),BrowserWork {root:self.paths.data.clone(),url:url.into(),claimed:false,result:None});
+        let guard = WorkGuard(token);
+        let start = std::time::Instant::now();
+        loop {
+            let result = browser_work().lock().unwrap().get(&guard.0).and_then(|w|w.result.clone());
+            if let Some(result) = result {
+                let paths = result.map_err(|e|anyhow!(e))?;
+                if paths.is_empty() { bail!("Browser returned no downloaded files"); }
+                return Ok(paths);
+            }
+            if start.elapsed() > std::time::Duration::from_secs(360) { bail!("Browser download timed out. Check that TraceFlow is enabled in Chrome or Edge."); }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+    }
+}
+
 /// 会话编号是插件生成的 UUID：只许字母、数字和连字符
 fn session_dir(paths: &Paths, session: &str) -> Result<PathBuf> {
     if session.len() < 8 || session.len() > 64 || !session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -416,6 +466,40 @@ impl Core {
         }
     }
 
+    /// Register the browser's original file: no copy, move, or second HTTP request.
+    pub async fn sync_browser_download(&self, path: &Path, source: &str, title: &str) -> Result<serde_json::Value> {
+        if !path.is_absolute() { bail!("absolute download path required"); }
+        if let Some(asset) = self.lib.by_path(path)? {
+            self.emit(Event::Library);
+            return Ok(serde_json::json!({"id":asset.id,"missing":!path.is_file()}));
+        }
+        let stat = match std::fs::symlink_metadata(path) {
+            Ok(stat) => stat,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({"missing":true})),
+            Err(e) => return Err(e.into()),
+        };
+        if !stat.is_file() || stat.len() == 0 { bail!("not a regular media file"); }
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(crate::detect::media_kind_of_ext(&ext), "video" | "audio" | "image") { bail!("not a supported media file"); }
+        let url = url::Url::parse(source).ok().filter(|u| matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none());
+        let tools = self.toolbox();
+        let probe = crate::ffmpeg::probe(&tools, path).await?;
+        if probe.vcodec.is_none() && probe.acodec.is_none() { bail!("download contains no media stream"); }
+        std::fs::create_dir_all(&self.paths.thumbs)?;
+        let thumb_path = self.paths.thumbs.join(format!("browser-file-{}.jpg", crate::util::now_ms()));
+        let thumb = crate::ffmpeg::thumbnail(&tools, path, &probe.kind, probe.duration, &thumb_path).await.ok().map(|_|thumb_path);
+        let id = self.lib.add(&NewAsset {
+            kind:probe.kind, title:if title.trim().is_empty() { path.file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { title.chars().take(300).collect() },
+            source_url:url.as_ref().map(|u|u.to_string()).unwrap_or_default(),
+            page_url:url.as_ref().map(|u|u.to_string()).unwrap_or_default(),
+            site:site_label(source,None,None),
+            path:path.into(), format:probe.format, width:probe.width, height:probe.height,
+            duration:probe.duration, size:stat.len(), thumb, ..Default::default()
+        })?;
+        self.emit(Event::Library);
+        Ok(serde_json::json!({"id":id,"missing":false}))
+    }
+
     /// 已通过浏览器当前会话读出的 TikTok MP4；复用分块传输，但不再请求作品页。
     async fn import_browser_video(&self, session: &str, meta: &WebMeta) -> Result<i64> {
         let url = url::Url::parse(&meta.url)?;
@@ -618,6 +702,62 @@ mod tests {
         testkit::fake(&bin, "ffprobe", "echo '{\"streams\":[],\"format\":{}}'", "Write-Output '{\"streams\":[],\"format\":{}}'");
         assert!(core.import_browser_video(second, &mismatch).await.is_err());
         assert!(incoming(&paths).join(second).join("video.mp4").is_file());
+    }
+
+    #[tokio::test]
+    async fn browser_receipt_uses_original_path_and_marks_deleted_file() {
+        use crate::tools::testkit;
+        let d = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options { paths: Paths::portable(d.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let bin = d.path().join("bin"); std::fs::create_dir_all(&bin).unwrap();
+        let probe = r#"{"streams":[{"codec_type":"video","codec_name":"h264","width":576,"height":1024}],"format":{"duration":"19.3","size":"24"}}"#;
+        testkit::fake(&bin,"ffprobe", &format!("echo '{probe}'"), &format!("Write-Output '{probe}'"));
+        let ff = testkit::fake(&bin,"ffmpeg","exit 1","exit 1");
+        core.patch_settings(&serde_json::json!({"ffmpegPath":ff,"autoUpdate":false})).unwrap();
+        let path = d.path().join("original.mp4"); std::fs::write(&path,b"downloaded video fixture").unwrap();
+        let url = "https://www.tiktok.com/@author/video/123";
+        let first = core.sync_browser_download(&path,url,"作品").await.unwrap();
+        let second = core.sync_browser_download(&path,url,"作品").await.unwrap();
+        assert_eq!(first["id"],second["id"]);
+        assert_eq!(core.lib.count().unwrap(),1);
+        let id = first["id"].as_i64().unwrap();
+        assert_eq!(core.lib.get(id).unwrap().unwrap().path,path);
+        std::fs::remove_file(&path).unwrap();
+        assert!(!core.lib.get(id).unwrap().unwrap().exists);
+        let deleted = core.sync_browser_download(&path,url,"作品").await.unwrap();
+        assert_eq!(deleted["id"],first["id"]);
+        assert_eq!(deleted["missing"],true);
+        assert_eq!(core.lib.count().unwrap(),1);
+        assert!(core.sync_browser_download(Path::new("relative.mp4"),url,"").await.is_err());
+        assert_eq!(core.sync_browser_download(&d.path().join("absent.mp4"),url,"").await.unwrap()["missing"],true);
+    }
+
+    #[tokio::test]
+    async fn desktop_tiktok_job_is_claimed_once_and_ingests_browser_file() {
+        use crate::tools::testkit;
+        let d = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options {paths:Paths::portable(d.path()),sidecar_dir:None,restore:false}).await.unwrap();
+        let bin = d.path().join("bin"); std::fs::create_dir_all(&bin).unwrap();
+        let probe = r#"{"streams":[{"codec_type":"video","codec_name":"h264","width":576,"height":1024}],"format":{"duration":"19.3","size":"24"}}"#;
+        testkit::fake(&bin,"ffprobe",&format!("echo '{probe}'"),&format!("Write-Output '{probe}'"));
+        let ff = testkit::fake(&bin,"ffmpeg","exit 1","exit 1");
+        core.patch_settings(&serde_json::json!({"ffmpegPath":ff,"autoUpdate":false})).unwrap();
+        core.note_extension(Some("0.3.2".into()),Some("chrome".into()));
+        let url = "https://www.tiktok.com/@author/video/7712823127293709590";
+        let job = core.add(crate::AddRequest {url:"https://v16-webapp-prime.tiktok.com/video/tos/expired.mp4".into(),page_url:Some(url.into()), ..Default::default()}).unwrap();
+        let request = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop { let request = core.poll_browser_work(&serde_json::json!({})); if request["token"].is_string() {break request;} tokio::time::sleep(std::time::Duration::from_millis(10)).await; }
+        }).await.unwrap();
+        assert_eq!(request["url"],url);
+        assert!(core.poll_browser_work(&serde_json::json!({}))["token"].is_null());
+        let path = d.path().join("browser.mp4"); std::fs::write(&path,b"browser completed fixture").unwrap();
+        // Receipt may arrive before the desktop acknowledgement: still one library entry.
+        let asset = core.sync_browser_download(&path,url,"").await.unwrap();
+        core.poll_browser_work(&serde_json::json!({"done":request["token"],"paths":[path]}));
+        let done = tokio::time::timeout(std::time::Duration::from_secs(5),core.wait(job.id)).await.unwrap().unwrap();
+        assert_eq!(done.state,crate::JobState::Done);
+        assert_eq!(done.asset_id,asset["id"].as_i64());
+        assert_eq!(core.lib.count().unwrap(),1);
     }
 
     #[test]

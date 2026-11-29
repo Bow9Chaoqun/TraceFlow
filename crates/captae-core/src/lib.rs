@@ -18,6 +18,7 @@ pub mod ffmpeg;
 pub mod i18n;
 pub mod library;
 pub mod llm;
+pub mod codex;
 pub mod login;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]

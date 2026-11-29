@@ -1,3 +1,4 @@
+import { downloadLedger, connectDownloadLibrary } from './lib/download-ledger.js';
 import { createStandaloneDownloads } from './lib/standalone.js';
 import { downloadTraceCutWork } from './tracecut/background/service-worker.js';
 /* Captae 插件后台：
@@ -229,7 +230,7 @@ async function onMedia(tabId, url, c, length, contentType) {
 function toSniffed(it, tab) {
   return {
     t: it.name, m: it.hls ? tr('在线视频') : it.kind === 'audio' ? tr('音频') : tr('{ext}视频', { ext: (it.ext || 'mp4').toUpperCase() }),
-    host: it.host, url: it.url, i: it.hls ? 'list' : it.kind === 'audio' ? 'music' : 'film',
+    host: it.host, url: globalThis.FBIGParser.detectPlatform(tab.url || '') === 'tiktok' && globalThis.FBIGParser.isVideoOrPostUrl(tab.url || '') ? tab.url : it.url, i: it.hls ? 'list' : it.kind === 'audio' ? 'music' : 'film',
     page_url: tab.url || '', page_title: tab.title || '', size: it.size || null, content_type: it.contentType || null,
     variants: (it.variants || []).map(v => v.p), headers: tab.url ? { Referer: tab.url } : {}, at: Date.now(),
   };
@@ -338,6 +339,7 @@ async function connState() {
   }
   connReason = r.reason || '';
   setConn(r.conn);
+  if (r.conn === 'ok') downloadLedger.reconcile().catch(console.warn);
   return r;
 }
 
@@ -370,7 +372,17 @@ async function followApp(appVersion) {
 
 /* 浏览器开着就每分钟打一次招呼：桌面端据此显示「插件已连上」，工具栏图标也跟着变 */
 chrome.alarms.create('ping', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'ping') connState(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'ping') { connState(); downloadLedger.reconcile().catch(console.warn); } });
+connectDownloadLibrary(payload => {
+  if (conn !== 'ok') throw hostError('APP_NOT_RUNNING');
+  return native('browser-sync', payload, 60000);
+});
+chrome.downloads.onCreated.addListener(item => {
+  if (item.byExtensionId === chrome.runtime.id) downloadLedger.remember(item.id).catch(console.warn);
+});
+chrome.downloads.onChanged.addListener(change => {
+  if (change.state || change.exists) downloadLedger.reconcile().catch(console.warn);
+});
 chrome.runtime.onStartup.addListener(() => connState());
 
 /* ---------------- 设置 ---------------- */
@@ -691,11 +703,30 @@ function addCover(t, image) {
 
 const standalone = createStandaloneDownloads({
   getTab, getTabInfo: id => chrome.tabs.get(id),
-  browserDownload: options => chrome.downloads.download(options),
+  browserDownload: async options => { const id = await chrome.downloads.download(options); await downloadLedger.remember(id,{url:options.url}); return id; },
   workDownload: downloadTraceCutWork,
   nativeDownload: (tabId,url) => downloadUrl(tabId,url),
   detectPlatform: url => globalThis.FBIGParser.detectPlatform(url),
 });
+
+let browserWorkBusy = false;
+async function processBrowserWork() {
+  if (browserWorkBusy || conn !== 'ok') return;
+  browserWorkBusy = true;
+  let request;
+  try {
+    request = await native('browser-work');
+    if (!request?.token) return;
+    const result = await downloadTraceCutWork(request.url);
+    const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
+    const files = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
+    if (!files.length || files.some(file => file?.state !== 'complete' || !file.filename)) throw new Error('浏览器下载未完成');
+    await native('browser-work',{done:request.token,paths:files.map(file => file.filename)});
+  } catch (error) {
+    if (request?.token) await native('browser-work',{done:request.token,error:error.message}).catch(() => {});
+  } finally { browserWorkBusy = false; }
+}
+setInterval(processBrowserWork,3000);
 
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -705,6 +736,13 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
     switch (m.t) {
+      case 'download-records': return downloadLedger.reconcile();
+      case 'browser-blob': {
+        if (!sender.tab || !m.url?.startsWith('blob:' + new URL(sender.tab.url).origin + '/')) throw new Error('作品页面已切换');
+        const id = await chrome.downloads.download({url:m.url,filename:fileName(m.name || 'video') + '.mp4',conflictAction:'uniquify'});
+        await downloadLedger.remember(id,{url:m.page,title:m.name});
+        return {downloadId:id};
+      }
       case 'browser-state': {
         const [state,tab] = await Promise.all([getTab(tabId),chrome.tabs.get(tabId)]);
         return {items:state.items,page:{url:tab.url,title:tab.title}};
@@ -900,7 +938,7 @@ async function broadcastSettings() {
 async function menus() {
   await langReady;
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({ id: 'captae-tracecut', title: 'TraceCut', contexts: ['action', 'page'] });
+  chrome.contextMenus.create({ id: 'captae-tracecut', title: 'TraceFlow', contexts: ['action', 'page'] });
   chrome.contextMenus.create({ id: 'captae-dl', title: tr('用 Captae 下载'), contexts: ['link', 'video', 'audio', 'image'] });
   chrome.contextMenus.create({ id: 'captae-ai', title: tr('用 Captae 发给 AI'), contexts: ['link', 'video', 'page'] });
   // X 帖子：帖子的链接上、帖子页面上

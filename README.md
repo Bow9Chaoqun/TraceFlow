@@ -1,4 +1,6 @@
 # 溯光 TraceFlow
+0.3.2：扩展下载记录可在应用打开后自动登记素材库，关联原文件并标记缺失；AI 助手默认连接 Codex，内置 AI 可使用本机已登录的 Codex 或自行配置 OpenAI API。
+
 
 > **修改版说明：** 本仓库基于 Captae v0.3.0，移植 TraceCut 2.0.3 工作台与七平台解析/采集/批量下载，增加 TikTok 浏览器会话入库、修正普通 403 验证误报并更换图标。修改范围、限制和构建说明见 [FORK_CHANGES.md](FORK_CHANGES.md)。应用更新通过本仓库的 GitHub Release 签名发布，支持应用内检查更新。
 

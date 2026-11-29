@@ -1,4 +1,6 @@
 # 溯光 TraceFlow
+0.3.2 adds durable browser download receipts, automatic registration of original files when the app opens, missing-file indicators, and Codex as the default assistant and optional local AI provider. OpenAI API configuration remains available.
+
 
 > **Fork notice:** Based on v0.3.0 with the TraceCut 2.0.3 workspace (seven-platform parsing, collection and batch downloads), TikTok browser-session imports, corrected plain-403 classification and new icons. See [FORK_CHANGES.md](FORK_CHANGES.md) for scope, limitations and build notes. Application updates use this fork’s signed GitHub Releases.
 

@@ -23,6 +23,7 @@ export function createStandaloneDownloads({ getTab, getTabInfo, browserDownload,
     const media = state.items.find(item => item.id === id);
     if (!media) throw new Error('媒体已失效，请刷新媒体列表');
     checked(media.url);
+    if (supported.has(detectPlatform(tab.url)) && /\/(video|reel|reels|p|status|explore|short-video)\//.test(new URL(tab.url).pathname)) return link(tab.url,tabId);
     if (media.src === 'page') return link(media.url,tabId);
     if (media.hls) return {mode:'native',job:await nativeDownload(tabId,media.url)};
     return {mode:'browser',downloadId:await browserDownload({url:media.url,conflictAction:'uniquify'})};

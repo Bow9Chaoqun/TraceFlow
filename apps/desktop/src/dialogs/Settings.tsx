@@ -688,6 +688,7 @@ function Whisper() {
 
 /** 常见的模型服务：选了填好地址（和确定的模型名）。都是 OpenAI 兼容接口。model 为空的要用户自己填，placeholder 给个样子 */
 const LLM_PRESETS: { id: string; name: string; url: string; model: string; placeholder: string; local?: boolean }[] = [
+  { id: "codex", name: "Codex", url: "codex://local", model: "default", placeholder: "default", local: true },
   { id: "deepseek", name: "DeepSeek", url: "https://api.deepseek.com", model: "deepseek-flash", placeholder: "deepseek-flash" },
   { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-5-mini", placeholder: "gpt-5-mini" },
   { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-v4.1-flash", placeholder: "deepseek/deepseek-v4.1-flash" },
@@ -712,8 +713,8 @@ type LlmTest = { st: "idle" | "run" } | { st: "ok"; ms: number; vision: boolean 
 function AiModel({ s, open }: { s: Settings; open: boolean }) {
   const [fields, setFields] = useState(false);
   const [test, setTest] = useState<LlmTest>({ st: "idle" });
-  const preset = presetOf(s.llmBaseUrl);
-  const set = !!(s.llmBaseUrl && s.llmModel);
+  const preset = presetOf(s.llmBaseUrl || "codex://local");
+  const set = !!(s.llmBaseUrl && s.llmModel) || !s.llmBaseUrl && !s.llmModel;
   const plain = plainRemote(s.llmBaseUrl);
   // 从「用 AI 整理」跳过来：滚到这一组、把填写的地方打开
   useEffect(() => {
@@ -760,8 +761,8 @@ function AiModel({ s, open }: { s: Settings; open: boolean }) {
       </Row>
       <Collapse open={fields}>
         <div className="cp-set-fields">
-          <LazyField k="llmBaseUrl" value={s.llmBaseUrl} label={t("接口地址")} placeholder="https://api.deepseek.com" />
-          <LazyField k="llmModel" value={s.llmModel} label={t("模型")} placeholder={preset?.placeholder ?? "deepseek-flash"} />
+          <LazyField k="llmBaseUrl" value={s.llmBaseUrl} label={t("接口地址")} placeholder="codex://local" />
+          <LazyField k="llmModel" value={s.llmModel} label={t("模型")} placeholder={preset?.placeholder ?? "default"} />
           <KeyField hint={s.llmKeyHint ?? ""} local={!!preset?.local} />
           <div className="cp-set-test">
             <Button variant="secondary" size="sm" className="cp-pill" disabled={!set || test.st === "run"} onClick={runTest}>

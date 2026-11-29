@@ -22,7 +22,7 @@
     status('正在下载…');
     try {
       const result = await bridge(message);
-      status(result.mode === 'native' ? '已交给本机后台处理，无需打开应用面板。' : result.complete ? '已保存到浏览器下载文件夹。' : '已提交浏览器下载，请查看浏览器下载列表。');
+      status(result.mode === 'native' ? '已交给本机后台处理，无需打开应用面板。' : result.complete ? '已保存；应用打开后自动同步素材库。' : '已提交浏览器下载，请查看浏览器下载列表。');
     } catch (error) { status(error.message); }
     finally { button.disabled = false; }
   }
@@ -31,11 +31,13 @@
     list.replaceChildren();
     try {
       const state = await bridge({t:'browser-state'});
-      for (const item of state.items || []) {
+      const canonical = FBIGParser.isVideoOrPostUrl(state.page?.url || '') && FBIGParser.detectPlatform(state.page?.url || '');
+      const items = canonical ? [{id:'work',name:state.page.title || '当前作品',url:state.page.url}] : state.items || [];
+      for (const item of items) {
         const row = document.createElement('li'); row.className = 'log-row';
         const label = document.createElement('span'); label.className = 'log-meta'; label.textContent = item.name || item.site || item.kind;
         const button = document.createElement('button'); button.className = 'ghost-action'; button.textContent = item.hls || item.src === 'page' && !FBIGParser.detectPlatform(item.url) ? '后台下载' : '下载';
-        button.onclick = () => transfer({t:'browser-download',itemId:item.id},button);
+        button.onclick = () => transfer(item.id === 'work' ? {t:'standalone-download',url:item.url} : {t:'browser-download',itemId:item.id},button);
         row.append(label,button); list.append(row);
       }
       if (!list.children.length) { const empty = document.createElement('li'); empty.className = 'empty-hint'; empty.textContent = '播放网页媒体后刷新；七平台作品也可直接粘贴链接下载。'; list.append(empty); }
@@ -48,10 +50,35 @@
     transfer({t:'standalone-download',url},event.currentTarget);
   };
   document.getElementById('desktop-tools').onclick = async () => {
-    const tab = await sourceTab();
-    await chrome.tabs.create({url:chrome.runtime.getURL('popup/index.html')+(tab?.id ? '?tab='+tab.id : '')});
+    try { await bridge({t:'open',target:{page:'library'}}); } catch (error) { status(error.message); }
+  };
+  document.getElementById('desktop-ai').onclick = async () => {
+    try { await bridge({t:'open',target:{page:'agent'}}); } catch (error) { status(error.message); }
   };
   loadMedia();
+  async function loadDownloadRecords(sync = true) {
+    const list = document.getElementById('download-record-list');
+    try {
+      const records = sync ? await bridge({t:'download-records'}) : Object.values((await chrome.storage.local.get('traceflow_downloads')).traceflow_downloads || {}).sort((a,b) => b.at-a.at);
+      list.replaceChildren();
+      for (const record of records.slice(0,30)) {
+        const row = document.createElement('li'); row.className = 'log-row';
+        const label = document.createElement('span'); label.className = 'log-meta';
+        label.textContent = record.title || record.path?.split(/[\\/]/).pop() || '下载中';
+        const detail = document.createElement('small');
+        detail.textContent = record.state === 'interrupted' ? '下载失败' : record.exists === false ? '本地文件已删除' : record.sync === 'imported' ? '已入素材库' : record.sync === 'file' ? '已保存文件' : record.state === 'complete' ? '等待应用入库' : '下载中';
+        detail.title = record.syncError || record.error || '';
+        row.append(label,detail); list.append(row);
+      }
+      if (!records.length) { const row = document.createElement('li'); row.className = 'empty-hint'; row.textContent = '下载完成后会在这里记录保存和入库状态。'; list.append(row); }
+    } catch (error) { status(error.message); }
+  }
+  document.getElementById('download-record-refresh').onclick = () => loadDownloadRecords();
+  chrome.storage.onChanged.addListener((changes,area) => { if (area === 'local' && changes.traceflow_downloads) renderDownloadRecordsSoon(); });
+  let recordTimer;
+  function renderDownloadRecordsSoon() { clearTimeout(recordTimer); recordTimer = setTimeout(loadSavedDownloadRecords,200); }
+  async function loadSavedDownloadRecords() { await loadDownloadRecords(false); }
+  loadDownloadRecords();
 
   const HISTORY_KEY = 'lookup_history';
   const COLLECTED_KEY = 'collected_items';
@@ -81,32 +108,32 @@
   const clearCollectedBtn = document.getElementById('clear-collected-btn');
   const collectedList = document.getElementById('collected-list');
 
+  const tabs = [
+    {name:'lookup',button:tabLookupBtn,pane:paneLookup},
+    {name:'archive',button:tabArchiveBtn,pane:paneArchive},
+    {name:'downloads',button:document.getElementById('tab-downloads'),pane:document.getElementById('pane-downloads')},
+  ];
   function switchPane(target, moveFocus = false) {
-    const isLookup = target === 'lookup';
-    tabLookupBtn.classList.toggle('is-active', isLookup);
-    tabLookupBtn.setAttribute('aria-selected', String(isLookup));
-    tabLookupBtn.setAttribute('tabindex', isLookup ? '0' : '-1');
-    tabArchiveBtn.classList.toggle('is-active', !isLookup);
-    tabArchiveBtn.setAttribute('aria-selected', String(!isLookup));
-    tabArchiveBtn.setAttribute('tabindex', !isLookup ? '0' : '-1');
-    paneLookup.classList.toggle('hidden', !isLookup);
-    paneArchive.classList.toggle('hidden', isLookup);
-    if (moveFocus) {
-      (isLookup ? tabLookupBtn : tabArchiveBtn).focus();
+    for (const tab of tabs) {
+      const selected = tab.name === target;
+      tab.button.classList.toggle('is-active',selected);
+      tab.button.setAttribute('aria-selected',String(selected));
+      tab.button.tabIndex = selected ? 0 : -1;
+      tab.pane.classList.toggle('hidden',!selected);
+      if (selected && moveFocus) tab.button.focus();
     }
+    if (target === 'downloads') loadDownloadRecords();
   }
-
-  tabLookupBtn.addEventListener('click', () => switchPane('lookup'));
-  tabArchiveBtn.addEventListener('click', () => switchPane('archive'));
-  for (const tabBtn of [tabLookupBtn, tabArchiveBtn]) {
-    tabBtn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const next = tabBtn === tabLookupBtn ? 'archive' : 'lookup';
-        switchPane(next, true);
-      }
+  tabs.forEach((tab,index) => {
+    tab.button.addEventListener('click',() => switchPane(tab.name));
+    tab.button.addEventListener('keydown',event => {
+      const keys = ['ArrowRight','ArrowLeft','Home','End'];
+      if (!keys.includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length-1 : (index+(event.key === 'ArrowRight' ? 1 : -1)+tabs.length)%tabs.length;
+      switchPane(tabs[next].name,true);
     });
-  }
+  });
 
   function platformShortTag(platform) {
     if (platform === 'douyin') return '抖音';
@@ -167,9 +194,10 @@
     const mainRow = document.createElement('div');
     mainRow.className = 'readout-main';
 
-    const timeEl = document.createElement('div');
+    const timeEl = document.createElement('time');
     timeEl.className = 'timecode';
     timeEl.textContent = result.dateTimeStr;
+    timeEl.dateTime = result.dateTimeStr.replace(' ','T');
     timeEl.title = `解析来源：${result.source}`;
 
     const chip = document.createElement('span');
@@ -182,11 +210,12 @@
     subRow.className = 'readout-sub';
     const relSpan = document.createElement('span');
     relSpan.textContent = `${result.relative}发布`;
-    const srcSpan = document.createElement('span');
+    const srcSpan = document.createElement('details');
     srcSpan.className = 'source-hint';
-    srcSpan.textContent = '查看解析来源';
-    srcSpan.title = `技术字段：${result.source}`;
-    subRow.append(relSpan, srcSpan);
+    const summary = document.createElement('summary'); summary.textContent = '时间依据';
+    const source = document.createElement('p'); source.textContent = result.source;
+    srcSpan.append(summary,source);
+    subRow.append(relSpan,srcSpan);
 
     const actionRow = document.createElement('div');
     actionRow.className = 'readout-actions';
@@ -195,6 +224,10 @@
       makeCopyButton(`复制 ${result.ymd}`, result.ymd)
     );
 
+    if (container === currentTabBody) {
+      document.getElementById('browser-media').hidden = true;
+      document.getElementById('browser-media-heading').parentElement.hidden = true;
+    }
     const hasImages = Array.isArray(result.imageUrls) && result.imageUrls.length > 0;
     const canDelegateToTab = Boolean(sourceTabId);
 
@@ -203,7 +236,7 @@
       const dlBtn = document.createElement('button');
       dlBtn.type = 'button';
       dlBtn.className = 'capture-btn';
-      const defaultTxt = localMedia ? '下载作品' : hasImages ? `下载图文 (${result.imageUrls.length}张)` : '下载无水印原片';
+      const defaultTxt = hasImages ? `下载图文（${result.imageUrls.length} 张）` : '下载当前作品';
       dlBtn.textContent = defaultTxt;
       dlBtn.addEventListener('click', async () => {
         dlBtn.disabled = true;
@@ -258,7 +291,7 @@
           dlBtn.disabled = false;
         }, 1800);
       });
-      actionRow.appendChild(dlBtn);
+      actionRow.prepend(dlBtn);
     }
 
     wrap.append(mainRow, subRow, actionRow);

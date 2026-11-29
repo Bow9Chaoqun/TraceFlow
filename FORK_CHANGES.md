@@ -1,4 +1,4 @@
-# 溯光 TraceFlow 0.3.1
+# 溯光 TraceFlow 0.3.2
 
 Based on [Captae v0.3.0](https://github.com/sol1560/Captae/tree/v0.3.0), under the original AGPL-3.0-or-later license.
 
@@ -66,10 +66,30 @@ The first local-signed release check exposed a Python framework packaging failur
 
 The main extension workspace no longer checks whether the desktop app is open. Seven-platform links use browser-only TraceCut adapters. Captured direct media and direct file URLs go straight to the browser download manager. Unsupported-page extraction and HLS/DASH merging use the installed local engine on demand. On macOS the native launcher now passes `--args --background`, so it can start without the main window. The secondary media panel also permits operations while its connection state is `off`; real host-missing errors remain meaningful for desktop-only work.
 
-Visible product name: **溯光 TraceFlow**; application and installer name: **TraceFlow.app** and **TraceFlow_0.3.1_aarch64.dmg**. Internal `captae` CLI/protocol names, bundle identifier and existing data paths remain compatible with previous installations, preserving the local library and native messaging connection. Original project attribution is retained.
+Visible product name: **溯光 TraceFlow**; application and installer name: **TraceFlow.app** and **TraceFlow_0.3.2_aarch64.dmg**. Internal `captae` CLI/protocol names, bundle identifier and existing data paths remain compatible with previous installations, preserving the local library and native messaging connection. Original project attribution is retained.
 
 ## Publishing future updates
 
 Bump the workspace, Tauri, npm and extension versions together, test, commit and push to this repository. With Tauri CLI and sidecars installed, run `scripts/release-traceflow.sh v<version>` on the maintainer Mac. It builds the app, restores framework links, creates and verifies the signed update archive, produces `latest.json`, stages a draft release, uploads its assets and publishes it. The updater chooses `darwin-aarch64-app`; other platform builds are not advertised by this Mac-only release. Never replace `keys/updater.key` after publishing: installed clients trust its public key. Keep a private offline backup of the key; the key and its local generation log are ignored by Git.
 
-The app's **检查更新 / Check for updates** action reads only this fork's channel. This initial version cannot offer an upgrade to itself; it should report that it is current once the release is published.
+The app's **检查更新 / Check for updates** action reads only this fork's channel. Installed 0.3.1 clients can update to 0.3.2 using the same signing key and release channel.
+
+
+## 0.3.2: download receipts, desktop handoff and Codex
+
+Root causes confirmed in source and live browser testing:
+
+- Browser-only paths saved files without a library registration message. The persistent `traceflow_downloads` receipt ledger now records download IDs, original paths, source URLs, completion, library IDs and missing-file status. Failed imports remain queued. Each successful native handshake and periodic alarm retries them without launching the desktop app. The new authenticated `browser-sync` endpoint registers the original file, validates media streams with ffprobe and deduplicates by path. It does not copy or move the download. Library queries already calculate `exists` from the real file, and receipt polling emits library refresh events. Removing a file keeps its library record marked missing.
+- TikTok signed CDN URLs were being passed into the native extractor. For an online extension, ordinary TikTok desktop MP4 jobs now use a single-claim browser handoff and reuse the completed browser file. Existing extractor, audio and conversion paths remain available. Browser adapters now wait for actual completion before closing their temporary page. The reader no longer accepts a different source-tab work ID, swallows injection errors, or stops hydration retries at the first error result.
+- Popup viewport-relative width caused intrinsic sizing to collapse. Explicit popup sizing, complete time strings, accessible three-tab navigation, progressive disclosure and desktop tokens replace the earlier mixed visual styles. The floating time label now uses dark text; its download action remains visible. Library and AI shortcuts open the actual desktop routes, rather than a second extension workbench.
+- The AI assistant defaults to Codex MCP; the existing configured local bridge exposes all existing media tools. A local `codex://local` provider handles the app's translation, categorisation, JSON and image requests through the signed-in Codex CLI. Normal desktop startup selects it only if no model service was previously configured and Codex is installed. TraceFlow does not read Codex tokens. Requests use a temporary private directory, stdin, read-only sandbox, no user MCP configuration and disabled shell/web/image-generation tools. OpenAI-compatible API settings remain available; an API key is separately required for the official OpenAI API.
+
+Validation for this version:
+
+- `cargo test -p captae-core --lib`: 288 passed; one account-dependent test excluded from the regular suite.
+- `cargo test -p captae-core codex::tests::local_codex_can_read_images_and_return_json -- --ignored`: passed with the local signed-in account; correctly identified a red image and returned JSON.
+- `node --test scripts/test-extension.mjs scripts/test-tracecut.mjs scripts/test-standalone.mjs scripts/test-download-ledger.mjs`: 23 passed.
+- Desktop typecheck, production and extension builds, all extension JS syntax checks, strict eight-language dictionary checks, package checks and signed-update verification passed.
+- Live Chrome background-link download of the supplied TikTok video succeeded: 576×1024, audio + video, 19.3 seconds, 1,727,722 bytes. Its persistent receipt was visible as waiting for the desktop app. A second live in-page TikTok download also completed.
+
+Limits: genuine login, CAPTCHA and private-content requirements remain. The live browser success above is not a claim that every site or every 403 is fixed. Only Apple Silicon macOS binaries are published here; Windows cross-check and Linux runtime remain unverified in this environment. The package is locally signed, without Apple notarisation. UI typography intentionally follows the desktop's Geist family despite the generic design detector's font-popularity warning.
