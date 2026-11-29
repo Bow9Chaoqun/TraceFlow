@@ -205,3 +205,7 @@ Volae 是客户关系和增长系统，卖给公司或个人的生意都能用�
 ## 友情链接
 
 - [LINUX DO](https://linux.do)：中文技术社区，聊开发、AI、开源软件和各种好用的工具。
+
+### 联网采集（Agent-Reach）
+
+在 **AI 助手 → 联网采集** 检查渠道、搜索帖子、读取链接、评论和字幕，打开来源或将媒体链接交给现有下载队列。复用本机已安装的 [Agent-Reach](https://github.com/Panniantong/Agent-Reach)（MIT）；它是可选外部工具，不随应用打包，也不会自动安装或替你登录。渠道需要的登录和配置请依官方说明完成。平台验证、限流或缺少配置会显示原因并停止。MCP 工具 `internet_channels`、`internet_query` 同样遵守原有 AI 访问和工具开关。

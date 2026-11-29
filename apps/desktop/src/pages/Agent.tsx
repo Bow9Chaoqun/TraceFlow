@@ -10,6 +10,7 @@ import { useApp } from "@/lib/store";
 import { Topbar } from "@/shell/Topbar";
 import { useAgentInfo, useClients } from "./agent/act";
 import { Calls } from "./agent/Calls";
+import { Reach } from "./agent/Reach";
 import { Access, Connect } from "./agent/Connect";
 import { clientName, mcpLine } from "./agent/model";
 import { Presets } from "./agent/Presets";
@@ -52,6 +53,7 @@ export function Agent() {
             <div className="cp-page-main">
               <Access on={on} clients={clients} />
               <Connect info={info} />
+              <Reach />
               <Calls info={info} />
               <Tools />
             </div>

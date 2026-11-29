@@ -155,3 +155,11 @@ Validation:
 - Desktop/CLI compilation, frontend typecheck, production and mock builds, and strict eight-language checks passed. The inherited extension recovery fixtures remain part of regression validation.
 - Browser mock UI exercised review/confirmation, notes, clips, searches, export and a 900px window. A temporary playable fixture verified actual media `currentTime=12.5`, `duration=30`, `paused=true`, readyState 4, no playback error. That fixture was removed from the mock source before packaging.
 - macOS arm64 package and signed updater are verified by the release scripts. Windows target compilation was attempted but the target/toolchain is unavailable on this host; Docker's daemon is unavailable, so no Windows/Linux runtime result is claimed. No live-site CAPTCHA or persistent platform refusal is claimed fixed by these library additions.
+
+## 0.5.0 · Agent-Reach 联网采集
+
+- 在现有 AI 助手页增加联网采集：渠道状态、搜索、链接正文、评论和字幕，结果可打开来源或发送到现有下载队列。
+- 可选调用本机已安装 Agent-Reach，严格只读，限制参数、响应体和执行时间；不自动安装、登录、切换账号或重试验证/限流。
+- 增加 MCP `internet_channels` / `internet_query`，复用原有访问与工具开关；保留结构化平台错误和部分结果。
+- Skill 预览、名称、说明和导出目录统一为 TraceFlow；内部 MCP/可执行文件标识保留兼容。
+- 保留原桌面 UI，未恢复已取消的 SwiftUI 重构。

@@ -73,11 +73,11 @@ pub async fn pick_folder(app: AppHandle, title: Option<String>) -> R<Option<Stri
     Ok(pick(&app, &title).await?.map(|p| p.display().to_string()))
 }
 
-/// 把 Skill 导出到用户选的文件夹：<文件夹>/captae/SKILL.md。已有不同内容的同名文件时先备份。
+/// 把 Skill 导出到用户选的文件夹：<文件夹>/traceflow/SKILL.md。已有不同内容的同名文件时先备份。
 #[tauri::command]
 pub async fn export_skill(app: AppHandle) -> R<Option<String>> {
     let Some(dir) = pick(&app, &tr!("导出 Skill 到…")).await? else { return Ok(None) };
-    let dir = dir.join("captae");
+    let dir = dir.join("traceflow");
     std::fs::create_dir_all(&dir).map_err(|x| tr!("这个文件夹不能写入：{err}", err = x))?;
     let f = dir.join("SKILL.md");
     if f.exists() && std::fs::read_to_string(&f).map(|t| t != SKILL_MD).unwrap_or(true) {
@@ -127,4 +127,14 @@ pub async fn preset_trial(app: AppHandle, st: State<'_, App>, preset: Preset, as
             .await;
     });
     Ok(json!({"task": id, "assetId": aid, "title": asset.title}))
+}
+
+/// User-initiated internet collection is independent of the MCP access switch.
+#[tauri::command]
+pub async fn internet_status() -> R<Value> {
+    captae_core::reach::status().await.map_err(e)
+}
+#[tauri::command]
+pub async fn internet_query(query: captae_core::reach::Query) -> R<Value> {
+    captae_core::reach::query(query).await.map_err(e)
 }

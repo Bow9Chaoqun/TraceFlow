@@ -877,7 +877,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             category_cmds::library_categories, category_cmds::category_save, category_cmds::category_delete, category_cmds::category_merge,
             category_cmds::category_reorder, category_cmds::asset_set_category, category_cmds::categorize_estimate, category_cmds::categorize_propose,
             category_cmds::categorize_apply, category_cmds::categorize_discard, category_cmds::categorize_rest, category_cmds::ai_tags_clear, category_cmds::llm_test,
-            agent_cmds::mcp_status, agent_cmds::agent_info, agent_cmds::mcp_config_plan, agent_cmds::mcp_config_write,
+            agent_cmds::internet_status, agent_cmds::internet_query, agent_cmds::mcp_status, agent_cmds::agent_info, agent_cmds::mcp_config_plan, agent_cmds::mcp_config_write,
             agent_cmds::pick_folder, agent_cmds::export_skill, agent_cmds::preset_trial,
             ext_cmds::extension_status, ext_cmds::extension_register, ext_cmds::extension_test,
             engine_status, engine_update, proxy_status, choose_entries,

@@ -1,0 +1,20 @@
+/* Incumbent section/pane/form controls and neutral tokens. */
+.cp-reach-pane { padding: 16px; }
+.cp-reach-status, .cp-reach-actions { display: flex; align-items: center; gap: 8px; }
+.cp-reach-status { justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.cp-reach-actions { flex-wrap: wrap; }
+.cp-reach-fields { display: flex; flex-direction: column; align-items: stretch; gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.cp-reach-fields > .ui-button { align-self: flex-start; }
+.cp-reach-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.cp-reach-note { margin-top: 16px; color: var(--ink-2); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.cp-reach-health { margin-top: 16px; font-size: 12px; color: var(--ink-2); }
+.cp-reach-health summary, .cp-reach-item summary { cursor: pointer; }
+.cp-reach-health ul { list-style: none; padding: 8px 0 0; margin: 0; }
+.cp-reach-health li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.cp-reach-item { padding-block: 16px; border-top: .5px solid var(--line); }
+.cp-reach-item h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+.cp-reach-item details { margin-block: 10px; font-size: 12.5px; }
+.cp-reach-item pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.65; max-height: 360px; overflow: auto; margin: 10px 0; padding: 12px; background: var(--well); border-radius: var(--r-sm); }
+@container cp-page (max-width: 650px) { .cp-reach-pair { grid-template-columns: 1fr; } .cp-reach-status { align-items: flex-start; flex-wrap: wrap; } }
+
+.cp-reach-fields legend { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -121,7 +121,7 @@ export function Connect({ info }: { info: AgentInfo | null }) {
     body = (
       <>
         {/* SKILL.md 的内容后端给（只有英文一种），不翻 */}
-        <CodeBlock language="markdown" filename="captae/SKILL.md" code={info?.skill || t("正在读取 Skill…")} wrap maxHeight={260} copyable={false} />
+        <CodeBlock language="markdown" filename="traceflow/SKILL.md" code={info?.skill || t("正在读取 Skill…")} wrap maxHeight={260} copyable={false} />
         <div className="cp-connect-foot">
           <p>{tx("支持 Skill 的 AI 助手：导出后放进它的 skills 文件夹。它还要能连上 MCP，命令是 {cmd}。", { cmd: <code className="mono">{shq(cmd)} mcp --stdio</code> })}</p>
           <div className="acts">

@@ -205,3 +205,7 @@ Volae is a customer relationship and growth system for businesses that sell to c
 ## Friends
 
 - [LINUX DO](https://linux.do): a Chinese-language tech community about development, AI, open-source software and handy tools.
+
+### Internet research (Agent-Reach)
+
+Open **AI assistant → Internet research** to inspect channels, search posts, read links, comments and subtitles, open sources or send media links to the existing download queue. This reuses your installed [Agent-Reach](https://github.com/Panniantong/Agent-Reach) (MIT), an optional external tool that is not bundled, installed or signed into automatically. Follow its official instructions for channel setup and sign-in. Verification, rate limits and missing setup are reported without automatic retries. MCP tools `internet_channels` and `internet_query` respect the existing AI access and individual tool switches.

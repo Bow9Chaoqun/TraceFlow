@@ -298,6 +298,12 @@ const CONFIGS = {
 const entry = { command: CMD, args: ["mcp", "--stdio"] };
 
 export const agentHandlers: Record<string, MockHandler> = {
+  internet_status: () => ({ installed: qs.get("reach") !== "missing", version: "1.6.1", channels: [{ name: "github", description: "GitHub", actions: [ { name: "search", params: [{ name: "query", type: "str", required: true }, {name: "limit", type: "int"}] }, { name: "read", params: [{name: "target", type: "str", required: true}] } ] }], health: [{ channel: "github", status: "unverified" }] }),
+  internet_query: async () => {
+    await sleep(250);
+    if (qs.get("reach") === "login") return { ok: false, error: {code: "NEED_LOGIN", message: "Sign in on the official page."}, items: [] };
+    return { ok: true, items: [{title: "Agent-Reach · Internet research", url: "https://github.com/Panniantong/Agent-Reach", author: "Panniantong", text: "Read-only search, posts, comments and subtitles. <script>text remains text</script>"}, { title: "Video result", url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", text: "A public video link can be sent to the existing download queue." }] };
+  },
   agent_info: (_a, ctx) => {
     startLive(ctx);
     return {
@@ -335,7 +341,7 @@ export const agentHandlers: Record<string, MockHandler> = {
   },
   export_skill: async () => {
     await sleep(300);
-    return `${HOME}/Documents/AI Skills/captae/SKILL.md`;
+    return `${HOME}/Documents/AI Skills/traceflow/SKILL.md`;
   },
   preset_check: ({ preset }) => (preset as Preset).steps.map(knownStep),
   // 试运行：马上回任务编号，每一步的开始和结果用 preset_step 事件推过去，最后 task 事件说完成（和 agent_cmds.rs 一样）

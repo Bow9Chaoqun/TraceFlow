@@ -378,5 +378,7 @@
   "选择要搜索的文件夹": "Choose folder to search",
   "重新关联文件": "Relink file",
   "请选择普通文件": "Choose a regular file",
-  "请选择文件夹": "Choose a folder"
+  "请选择文件夹": "Choose a folder",
+  "查看联网采集渠道": "List Internet research channels",
+  "搜索和读取互联网内容": "Search and read Internet content"
 }
