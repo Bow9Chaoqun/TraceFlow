@@ -78,6 +78,7 @@ export function rowMenu(j: Job, view: View, askCancel: (j: Job) => void): Dropdo
   if (j.state === "failed")
     return [
       { label: t("重试"), icon: RepeatIcon, onSelect: () => retry(j) },
+      ...(j.retryAt ? [{ label: t("暂停自动恢复"), icon: StopIcon, onSelect: () => jobAction(j.id, "pause") }] : []),
       { label: t("复制错误信息"), icon: Copy01Icon, onSelect: () => copyWithToast(errorText(j), t("错误信息已复制"), t("遇到问题时可以发给我们")) },
       { ...copyLink, divider: true },
       openPage,

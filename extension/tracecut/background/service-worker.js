@@ -1,5 +1,6 @@
 import { mediaFilename } from '../../lib/standalone.js';
 import { downloadLedger } from '../../lib/download-ledger.js';
+import { downloadFailure, interruptionCode, waitForMedia, recoverDownload } from '../../lib/download-recovery.js';
 import '../shared/parser.js';
 import './platform-media.js';
 const PlatformMedia = createTraceCutPlatformMedia(findPageGallery);
@@ -300,7 +301,12 @@ chrome.tabs.onRemoved.addListener(async listId => {
 });
 
 // Runs in the work page so the player and the download use the same browser session.
-async function prepareTikTokFile(id, preferredUrl) {
+export async function prepareTikTokFile(id, preferredUrl, probeOnly = false) {
+  if (location.pathname === '/404') return {error:'作品已不可用',errorCode:'unavailable'};
+  if (location.pathname.startsWith('/login')) return {error:'请先在网页登录 TikTok',errorCode:'need_login'};
+  if (Array.from(document.querySelectorAll('iframe[src*="captcha"],#captcha_container,[id^="captcha-verify"]')).some(el => el.getClientRects().length)) {
+    return {error:'请先在网页完成 TikTok 验证',errorCode:'need_verify'};
+  }
   const candidates = new Set([preferredUrl]);
   const failedUrls = [];
   const script = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
@@ -309,6 +315,7 @@ async function prepareTikTokFile(id, preferredUrl) {
     item = JSON.parse(script?.textContent || '{}').__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
   } catch { /* The player can still provide the source. */ }
   let title = String(item?.id) === id && typeof item.desc === 'string' ? item.desc.trim() : '';
+  if (String(item?.id) === id && item.imagePost?.images?.length && !item.video?.playAddr) return {error:'这是图片作品，请使用图片下载入口',errorCode:'unsupported',title};
   if (String(item?.id) === id) {
     candidates.add(item.video?.playAddr);
     for (const bitrate of item.video?.bitrateInfo || []) {
@@ -326,9 +333,13 @@ async function prepareTikTokFile(id, preferredUrl) {
     candidates.add(player.src);
     for (const source of player.querySelectorAll('source[src]')) candidates.add(source.src);
   }
-  if (![...candidates].some(Boolean)) return null;
+  if (probeOnly) return {ready:[...candidates].some(Boolean),title,errorCode:'media_not_ready'};
+  if (![...candidates].some(Boolean)) return {error:'播放器暂未提供媒体源',errorCode:'media_not_ready',title};
   let reason = '本作品未提供可下载的视频';
-  for (const candidate of candidates) {
+  let errorCode = 'media_not_ready';
+  const deadline = Date.now() + 60000;
+  for (const candidate of [...candidates].filter(Boolean).slice(0, 4)) {
+    if (Date.now() >= deadline) break;
     if (typeof candidate !== 'string' || !URL.canParse(candidate)) continue;
     const asset = new URL(candidate);
     const samePageBlob = asset.protocol === 'blob:' && asset.origin === location.origin;
@@ -336,11 +347,13 @@ async function prepareTikTokFile(id, preferredUrl) {
       ['tiktok.com','tiktokcdn.com','tiktokcdn-us.com'].some(d => asset.hostname === d || asset.hostname.endsWith('.'+d));
     if (!samePageBlob && !platformMedia) continue;
     try {
-      const response = await fetch(candidate,{credentials:'include',signal:AbortSignal.timeout(45000)});
+      const response = await fetch(candidate,{credentials:'include',signal:AbortSignal.timeout(Math.max(1,Math.min(20000,deadline-Date.now())))});
       if (!response.ok) {
         await response.body?.cancel();
         if (candidate.startsWith('https://')) failedUrls.push(candidate);
         reason = 'TikTok 媒体请求返回 HTTP ' + response.status;
+        errorCode = response.status === 401 ? 'need_login' : response.status === 403 ? 'media_forbidden' : response.status === 429 ? 'rate_limited' : 'network';
+        if (['need_login','rate_limited'].includes(errorCode)) return {error:reason,errorCode,title,failedUrls};
         continue;
       }
       const blob = await response.blob();
@@ -351,9 +364,10 @@ async function prepareTikTokFile(id, preferredUrl) {
     } catch (error) {
       if (candidate.startsWith('https://')) failedUrls.push(candidate);
       reason = '读取 TikTok 播放器媒体失败：' + error.message;
+      errorCode = 'network';
     }
   }
-  return {error:reason, failedUrls, title};
+  return {error:reason, errorCode, failedUrls, title};
 }
 
 function isTikTokDownloadUrl(value) {
@@ -363,7 +377,11 @@ function isTikTokDownloadUrl(value) {
     /(^|\.)(tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com)$/.test(url.hostname);
 }
 
-async function downloadTikTokWork(url, sourceTabId, videoUrl) {
+async function downloadTikTokWork(url, sourceTabId, videoUrl, options = {}) {
+  return recoverDownload(() => downloadTikTokAttempt(url, sourceTabId, videoUrl, options), options);
+}
+
+async function downloadTikTokAttempt(url, sourceTabId, videoUrl, options) {
   const id = FBIGParser.extractTargetId(url);
   if (!id || FBIGParser.detectPlatform(url) !== 'tiktok') throw new Error('需要 TikTok 单条作品链接');
   const preferredUrl = isTikTokDownloadUrl(videoUrl) ? videoUrl : null;
@@ -388,21 +406,28 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
         tried.add(candidate);
         try {
           const downloadId = await chrome.downloads.download({url:candidate, filename, conflictAction:'uniquify'});
-          await waitBrowserFile(downloadId);
+          await options.onDownload?.(downloadId);
+          await waitBrowserFile(downloadId,options.signal);
           return {ok:true, downloadId, title};
-        } catch (error) { downloadError = error; }
+        } catch (error) {
+          if (['cancelled','disk','need_login','need_verify'].includes(error.code)) throw error;
+          downloadError = error;
+        }
       }
     }
-    async function readPlayer(preferred) {
+    async function readPlayer(preferred, probeOnly = false) {
+      options.signal?.throwIfAborted();
       const [frame] = await chrome.scripting.executeScript({
-        target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null]
+        target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null,probeOnly]
       });
       if (frame?.error) throw new Error(frame.error.message || '读取播放器脚本失败');
       const result = frame?.result;
       if (result?.title) { title = result.title; filename = mediaFilename(title,fallback); }
       return result;
     }
-    let media = tab ? await readPlayer(preferredUrl) : null;
+    let media = tab ? await readPlayer(preferredUrl, true) : null;
+    if (media?.ready) media = await readPlayer(preferredUrl);
+    if (['need_login','need_verify','unavailable','unsupported','rate_limited'].includes(media?.errorCode)) throw downloadFailure(media.error,media.errorCode);
     if (!media?.url) {
       const direct = await tryDirect(media ? media.failedUrls || [] : [preferredUrl]);
       if (direct) return direct;
@@ -410,40 +435,49 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
     if (!media?.url && hasWorkLink) {
       createdTab = await chrome.tabs.create({url,active:false});
       tab = createdTab;
-      for (let attempt = 0; attempt < 45; attempt++) {
+      await options.onTab?.(tab.id);
+      await waitForMedia(async () => {
         const current = await chrome.tabs.get(tab.id);
-        if (current.url && new URL(current.url).pathname === '/404') break;
+        if (current.url && new URL(current.url).pathname === '/404') return {error:'作品已不可用',errorCode:'unavailable'};
         if (FBIGParser.extractTargetId(current.url) === id) {
-          const result = await readPlayer();
-          if (result) media = result;
-          if (result?.url) break;
+          return readPlayer(null,true);
         }
-        await delay(400);
-      }
+        return null;
+      }, {signal:options.signal});
+      media = await readPlayer();
     }
     if (!media?.url) {
       const direct = await tryDirect(media?.failedUrls || []);
       if (direct) return direct;
-      throw downloadError || new Error(media?.error || '未找到这条视频的媒体源，请用分享链接重试');
+      throw downloadError || downloadFailure(media?.error || '播放器暂未提供媒体源，将稍后重新读取',media?.errorCode || 'media_not_ready');
     }
     // Keep the originating document alive until the browser accepts its blob.
     const downloadId = await downloadPageBlob(tab.id,media.url,filename);
-    await waitBrowserFile(downloadId);
+    await options.onDownload?.(downloadId);
+    await waitBrowserFile(downloadId,options.signal);
     return {ok:true,downloadId,title};
   } finally {
-    if (createdTab) await chrome.tabs.remove(createdTab.id).catch(() => {});
+    if (createdTab) {
+      const current = await chrome.tabs.get(createdTab.id).catch(() => null);
+      if (current && FBIGParser.extractTargetId(current.url) === id) await chrome.tabs.remove(createdTab.id).catch(() => {});
+    }
   }
 }
 
-async function waitBrowserFile(id) {
+export async function waitBrowserFile(id, signal) {
   const started = Date.now();
   while (Date.now() - started < 300000) {
+    if (signal?.aborted) {
+      await chrome.downloads.cancel(id).catch(() => {});
+      throw signal.reason;
+    }
     const [file] = await chrome.downloads.search({id});
     if (file?.state === 'complete') return;
-    if (!file || file.state === 'interrupted') throw new Error('浏览器下载失败：' + (file?.error || '记录已丢失'));
+    if (!file || file.state === 'interrupted') throw downloadFailure('浏览器下载失败：' + (file?.error || '记录已丢失'),interruptionCode(file?.error));
     await delay(400);
   }
-  throw new Error('浏览器下载超时');
+  await chrome.downloads.cancel(id).catch(() => {});
+  throw downloadFailure('浏览器下载超时','network');
 }
 
 function downloadPageBlob(tabId, blobUrl, filename) {
@@ -589,13 +623,13 @@ chrome.downloads.onChanged.addListener(async (change) => {
 
 
 // Captae's failed extractor menu can explicitly retry through the transplanted browser path.
-export async function downloadTraceCutWork(rawUrl, tabId) {
+export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
   const url = normalizeUrl(rawUrl);
   const platform = FBIGParser.detectPlatform(url);
   if (!platform || !FBIGParser.isVideoOrPostUrl(url)) throw new Error('需要单条公开作品链接');
   let result;
   if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId);
-  else if (platform === 'tiktok') result = await downloadTikTokWork(url, tabId);
+  else if (platform === 'tiktok') result = await downloadTikTokWork(url, tabId, null, options);
   else {
     const page = tabId == null ? null : await chrome.tabs.sendMessage(tabId, {type:'GET_PROFILE_WORK',url}).catch(() => null);
     const parsed = page?.ok ? page : await lookupUrl(url, true, true);

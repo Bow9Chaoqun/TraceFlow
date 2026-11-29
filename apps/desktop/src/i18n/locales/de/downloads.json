@@ -248,5 +248,7 @@
   "文字已写进素材库": "Text zur Mediathek hinzugefügt",
   "没能打开": "Öffnen fehlgeschlagen",
   "字幕没下成": "Untertitel-Download fehlgeschlagen",
-  "从列表里去掉": "Aus der Liste entfernen"
+  "从列表里去掉": "Aus der Liste entfernen",
+  "{n}秒后自动恢复，也可以现在重试": "Automatische Wiederaufnahme in {n} Sekunden oder jetzt erneut versuchen",
+  "暂停自动恢复": "Automatische Wiederaufnahme pausieren"
 }

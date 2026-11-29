@@ -422,7 +422,7 @@ impl Core {
         let st = self.job(id).ok_or_else(|| anyhow!(tr!("没有这个任务")))?.state;
         match a {
             JobAction::Toggle => return self.act(id, if st == JobState::Pause { JobAction::Resume } else { JobAction::Pause }),
-            JobAction::Pause if st.is_active() => {
+            JobAction::Pause if st.is_active() || (st == JobState::Failed && self.job(id).is_some_and(|j| j.retry_at.is_some())) => {
                 // 录直播暂停没有意义：继续以后中间会缺一段（只给「停止并保存」和「取消」）
                 if self.job(id).is_some_and(|j| j.recording() || j.rec.as_ref().is_some_and(|r| r.stopping)) {
                     return Err(anyhow!(tr!("录直播不能暂停：点「停止并保存」把录到的部分放进素材库，或者「取消」")));
@@ -484,6 +484,7 @@ impl Core {
                     j.err = None;
                     j.fail = None;
                     j.retry_at = None;
+                    j.auto_retries = 0;
                     j.boost = true;
                     for (k, s) in j.segs.iter_mut().enumerate() {
                         if *s == SegState::Failed {
@@ -591,6 +592,7 @@ impl Core {
             j.state = JobState::Pause;
             j.speed = 0.0;
             j.boost = false;
+            j.retry_at = None;
             for s in j.segs.iter_mut() {
                 if matches!(s, SegState::Loading | SegState::Retrying) {
                     *s = SegState::Wait;
@@ -702,6 +704,11 @@ impl Core {
                 j.state = JobState::Queue;
                 j.err = None;
                 j.fail = None;
+                // Re-read expiring extractor URLs, keeping direct-download partial files.
+                if j.eng == Engine::YtDlp && j.phase == Phase::Dl {
+                    j.meta = None;
+                    j.probe_args.clear();
+                }
                 if j.phase != Phase::Pick {
                     j.phase = if j.meta.is_some() { Phase::Dl } else { Phase::Probe };
                 }
@@ -890,6 +897,8 @@ impl Core {
         }
         let job = h.snapshot();
         // Session-bound TikTok media is read by the browser, never a stale signed CDN request.
+        #[cfg(feature = "desktop")]
+        {
         let browser_source = crate::web::tiktok_work_url(&job.url).or_else(||job.req.page_url.as_deref().and_then(crate::web::tiktok_work_url));
         let stale_cdn = url::Url::parse(&job.url).ok().is_some_and(|u|u.host_str().is_some_and(|h|h.ends_with(".tiktok.com")) && u.path().starts_with("/video/tos/"));
         if stale_cdn && browser_source.is_none() {
@@ -911,6 +920,7 @@ impl Core {
             h.update(|j| { j.path = Some(path.clone()); j.asset_id = Some(asset_id); });
             self.finish_done(&h,&path,asset_id,Some(&media));
             return Ok(());
+        }
         }
         // 登录状态：这次带不带、带哪一份（见 login.rs）。YouTube 只有这个任务报过要登录 / 要验证以后才带
         ctx.auth = self.auth_for(&job, job.needs_login).await;
@@ -1696,6 +1706,7 @@ impl Core {
                 let st = saved["state"].as_str().unwrap_or("");
                 self.handle(j.id).update(|j| {
                     j.boost = false;
+                    j.auto_retries = saved["autoRetries"].as_u64().unwrap_or(0).min(3) as u8;
                     if let Some(t) = title {
                         j.untitled = saved["untitled"].as_bool().unwrap_or_else(|| t.contains("正在读取"));
                         j.title = t;
@@ -1895,6 +1906,13 @@ pub(crate) fn fail_job(j: &mut Job, mut f: crate::errors::Failure) {
         j.retry_at = Some(now_ms() + mins * 60_000);
         j.log(tr!("{n} 分钟后自动重试", n = mins));
     }
+    if f.code == crate::errors::ErrorCode::Network && !j.req.record_live && j.rec.is_none() && matches!(j.phase, Phase::Probe | Phase::Dl | Phase::Pick) {
+        let delays: &[i64] = if f.reason.as_deref() == Some("browser_media_forbidden") { &[10, 30] } else { &[5, 15, 45] };
+        if let Some(seconds) = delays.get(j.auto_retries as usize) {
+            j.retry_at = Some(now_ms() + seconds * 1000);
+            j.log(tr!("{n}秒后自动恢复", n = seconds));
+        }
+    }
     j.fail = Some(f);
 }
 
@@ -1925,6 +1943,46 @@ pub fn site_label(url: &str, page: Option<&str>, extractor: Option<&str>) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn transient_download_failure_has_a_bounded_recovery_budget() {
+        use crate::errors::{ErrorCode, Failure};
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(Options { paths: Paths::portable(dir.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let job = core.add(AddRequest { url: "https://example.com/fixture.mp4".into(), ..Default::default() }).unwrap();
+        core.act(job.id, JobAction::Pause).unwrap();
+        let mut j = core.job(job.id).unwrap();
+        fail_job(&mut j, Failure::new(ErrorCode::Network, "temporary failure", "network fixture"));
+        assert!(j.retry_at.is_some(), "temporary failures should recover automatically");
+        j.auto_retries = 3;
+        fail_job(&mut j, Failure::new(ErrorCode::Network, "temporary failure", "network fixture"));
+        assert!(j.retry_at.is_none(), "retry budget must be finite");
+        for code in [ErrorCode::NeedLogin, ErrorCode::NeedVerify, ErrorCode::Unavailable, ErrorCode::Drm, ErrorCode::Disk, ErrorCode::Unsupported] {
+            j.auto_retries = 0;
+            fail_job(&mut j, Failure::new(code, "requires attention", "fixture"));
+            assert!(j.retry_at.is_none(), "{code:?} must not retry automatically");
+        }
+    }
+    #[tokio::test]
+    async fn recovery_budget_survives_restart_and_pause_cancels_the_timer() {
+        use crate::errors::{ErrorCode, Failure};
+        let dir = tempfile::tempdir().unwrap(); let paths=Paths::portable(dir.path());
+        let open=|| Options {paths:paths.clone(),sidecar_dir:None,restore:true};
+        let core=Core::open(open()).await.unwrap();
+        core.patch_settings(&serde_json::json!({"autoUpdate":false})).unwrap();
+        let job=core.add(AddRequest {url:"https://example.com/recovery.mp4".into(),..Default::default()}).unwrap();
+        core.act(job.id,JobAction::Pause).unwrap();
+        core.handle(job.id).update(|j| {j.auto_retries=2;fail_job(j,Failure::new(ErrorCode::Network,"temporary","fixture"));});
+        core.persist_queue();
+        let restored=Core::open(open()).await.unwrap();
+        let j=restored.jobs().into_iter().next().unwrap();
+        assert_eq!(j.auto_retries,2); assert!(j.retry_at.is_some());
+        restored.act(j.id,JobAction::Pause).unwrap();
+        assert!(restored.job(j.id).unwrap().retry_at.is_none());
+        restored.persist_queue();
+        let again=Core::open(open()).await.unwrap();
+        let j=again.jobs().into_iter().next().unwrap();
+        assert_eq!(j.state,JobState::Pause); assert_eq!(j.auto_retries,2); assert!(j.retry_at.is_none());
+    }
     #[test]
     fn sites() {
         assert_eq!(site_label("https://www.youtube.com/watch?v=1", None, None), "YouTube");

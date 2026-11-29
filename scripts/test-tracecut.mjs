@@ -15,7 +15,7 @@ globalThis.chrome = {
   downloads: { async search({id}) { return [{state:'complete',bytesReceived:24,totalBytes:24,filename:downloads[id-1]?.filename || 'fixture.mp4'}]; }, onChanged: event(), async download(item) { downloads.push(item); return downloads.length; } },
   declarativeNetRequest: { async updateSessionRules() {} },
 };
-const { downloadTraceCutWork, isTraceCutMediaUrl } = await import('../extension/tracecut/background/service-worker.js');
+const { downloadTraceCutWork, isTraceCutMediaUrl, prepareTikTokFile } = await import('../extension/tracecut/background/service-worker.js');
 const parser = globalThis.FBIGParser;
 function message(data) {
   return new Promise((resolve, reject) => {
@@ -86,4 +86,20 @@ test('manifest content scripts and all workspace HTML assets exist', async () =>
 test('generic browser transfer only accepts supported platform media hosts', () => {
   assert.equal(isTraceCutMediaUrl('https://video.twimg.com/fixture.mp4'), true);
   for (const url of ['file:///etc/passwd','http://video.twimg.com/a','https://video.twimg.com.evil.example/a','https://user:password@video.twimg.com/a','https://127.0.0.1/a']) assert.equal(isTraceCutMediaUrl(url), false);
+});
+
+test('TikTok readiness uses the matching hydration item and stops at visible verification',async()=>{
+  const oldDoc=globalThis.document,oldLocation=globalThis.location;
+  let item={id:'123',desc:'Caption',video:{playAddr:'https://v16-webapp-prime.tiktok.com/video/fixture'}};
+  globalThis.location={pathname:'/@a/video/123',origin:'https://www.tiktok.com'};
+  globalThis.document={getElementById:()=>({textContent:JSON.stringify({__DEFAULT_SCOPE__:{'webapp.video-detail':{itemInfo:{itemStruct:item}}}})}),querySelectorAll:()=>[]};
+  try{
+    assert.equal((await prepareTikTokFile('123',null,true)).ready,true);
+    item={...item,id:'999'};
+    assert.equal((await prepareTikTokFile('123',null,true)).ready,false);
+    globalThis.document.querySelectorAll=selector=>selector.includes('captcha')?[{getClientRects:()=>[{}]}]:[];
+    assert.equal((await prepareTikTokFile('123',null,true)).errorCode,'need_verify');
+    globalThis.location.pathname='/404';
+    assert.equal((await prepareTikTokFile('123',null,true)).errorCode,'unavailable');
+  } finally {globalThis.document=oldDoc;globalThis.location=oldLocation;}
 });

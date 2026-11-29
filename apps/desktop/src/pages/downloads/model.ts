@@ -203,6 +203,10 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
   // site 是存下来的原文（判断是不是 YouTube 用它），按钮上显示翻译过的 name
   const site = siteLabel(j.plat, j.url, f?.site);
   const name = tAny(site);
+  if (j.retryAt && f?.action !== "auto_retry") {
+    const seconds = Math.max(1, Math.ceil((j.retryAt - Date.now()) / 1000));
+    return { title, hint: t("{n}秒后自动恢复，也可以现在重试", { n: seconds }), action: "retry", label: t("重试") };
+  }
   switch (f?.action) {
     case "login":
       return {

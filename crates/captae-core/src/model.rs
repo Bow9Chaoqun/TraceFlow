@@ -278,7 +278,7 @@ pub struct Job {
     #[serde(rename = "retryAt", skip_serializing_if = "Option::is_none")]
     pub retry_at: Option<i64>,
     /// 已经自动重试了几次（rate_limited）
-    #[serde(skip)]
+    #[serde(rename = "autoRetries")]
     pub auto_retries: u8,
     /// 读取信息时额外用过的 yt-dlp 参数（YouTube 换客户端重试成功时），下载时照用
     #[serde(skip)]

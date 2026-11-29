@@ -114,3 +114,18 @@ Validation: a pre-change regression proved the missing predicate was ignored (3 
 Platform limits remain: Windows compilation could not run without the cross target, and the Docker daemon was unavailable for Linux validation. This release contains an Apple Silicon macOS package. Missing means absent from the registered local path, not a remote website availability check.
 
 Separate TikTok diagnostic: work `7712874725143416087` has a completed historical job and a later failed browser handoff reporting no media source. This is distinct from a missing work ID or a confirmed HTTP 403. Its intermittent player-extraction cause has not yet been reproduced; 0.3.3 does not claim to fix it.
+
+
+## 0.3.4: bounded automatic download recovery
+
+Confirmed causes: only rate-limited jobs had scheduled retries; browser failures became untyped strings; retry counters were omitted from saved jobs; TikTok page probing mixed readiness checks with transfers and stopped after 18 seconds. The supplied TikTok work could be downloaded after its player loaded, supporting a transient-readiness path without proving that every 403 has that cause.
+
+- Temporary network/player failures recover after 5, 15 and 45 seconds (at most three automatic retries). Browser media 403 uses a smaller 10/30-second budget with a fresh work page. Existing rate-limit delays remain 15/45 minutes. Login, verification, deletion, disk, unsupported content, DRM, recordings and postprocessing do not loop automatically.
+- Browser errors retain machine codes through the native bridge. Page readiness is checked separately for up to 60 seconds; individual fetches and the overall candidate loop have finite deadlines. Existing work IDs must match. Visible verification and login/deleted pages stop recovery. Standalone TikTok attempts can make one internal recovery; desktop-managed attempts use the desktop retry budget.
+- Retry counts and deadlines survive restart. Automatic retry re-reads expiring extractor metadata. The failure menu exposes Pause automatic recovery; pausing/removing cancels scheduled retries, and a negotiated native heartbeat stops an owned active browser transfer. Completed files are kept.
+- A durable browser work checkpoint records returned download IDs. A restarted service worker acknowledges the existing files instead of starting another copy. Failed native acknowledgements retain the checkpoint. The minute alarm also resumes processing. Protocol negotiation avoids sending heartbeat messages that older desktop builds could mistake for a new work claim.
+- Browser handoff is explicitly desktop-only, so non-desktop core configurations do not depend on the desktop web module.
+
+Validation: a pre-change regression confirmed that Network failures had no retry deadline. `cargo test -p captae-core --lib`: 299 passed, 1 ignored. 35 extension tests passed, including readiness, terminal failure stops, cancellation, durable checkpoint resumption, lost acknowledgements and protocol compatibility. The broker integration test observed a real scheduled automatic retry and then a terminal verification stop. Desktop/CLI check, frontend typecheck, mock build and strict translations passed. Mock UI showed a recovery countdown and the pause entry. Original media was not removed by tests. Packaging and update signatures are checked separately before publication.
+
+Limits: this is bounded recovery for classified transient errors, not a promise to defeat login/verification or make unavailable media downloadable. Real-site failures vary; the deterministic end-to-end recovery fixture provides repeatable evidence. The other five approved library features are tracked in TRACEFLOW_ROADMAP.md and are not part of this version.

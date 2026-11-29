@@ -251,5 +251,7 @@
   "文字已写进素材库": "Texto añadido a la Biblioteca",
   "没能打开": "No se pudo abrir",
   "字幕没下成": "No se pudieron descargar los subtítulos",
-  "从列表里去掉": "Quitar de la lista"
+  "从列表里去掉": "Quitar de la lista",
+  "{n}秒后自动恢复，也可以现在重试": "Recuperación automática en {n} segundos; también puedes reintentar ahora",
+  "暂停自动恢复": "Pausar la recuperación automática"
 }

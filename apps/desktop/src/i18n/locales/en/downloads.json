@@ -248,5 +248,10 @@
   "文字已写进素材库": "Text added to the library",
   "没能打开": "Couldn't open it",
   "字幕没下成": "Couldn't download the subtitles",
-  "从列表里去掉": "Remove from list"
+  "从列表里去掉": "Remove from list",
+  "{n}秒后自动恢复，也可以现在重试": {
+    "one": "Resume automatically in {n} second, or retry now",
+    "other": "Resume automatically in {n} seconds, or retry now"
+  },
+  "暂停自动恢复": "Pause automatic recovery"
 }

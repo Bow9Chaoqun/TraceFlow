@@ -1,6 +1,7 @@
 import { downloadLedger, connectDownloadLibrary } from './lib/download-ledger.js';
 import { createStandaloneDownloads, resolveTikTokWork } from './lib/standalone.js';
-import { downloadTraceCutWork } from './tracecut/background/service-worker.js';
+import { downloadTraceCutWork, waitBrowserFile } from './tracecut/background/service-worker.js';
+import { createBrowserWorkRunner } from './lib/download-recovery.js';
 /* Captae 插件后台：
  * 1. 旁听网络请求，记下每个标签页里出现的视频、声音、大图和 M3U8（只看，不拦）
  * 2. 通过 Native Messaging 和电脑上的 Captae 说话（app.captae.bridge），每分钟打一次招呼
@@ -393,7 +394,13 @@ async function followApp(appVersion) {
 
 /* 浏览器开着就每分钟打一次招呼：桌面端据此显示「插件已连上」，工具栏图标也跟着变 */
 chrome.alarms.create('ping', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'ping') { connState(); downloadLedger.reconcile().catch(console.warn); } });
+chrome.alarms.onAlarm.addListener(async a => {
+  if (a.name === 'ping') {
+    await connState();
+    await processBrowserWork();
+    await downloadLedger.reconcile().catch(console.warn);
+  }
+});
 connectDownloadLibrary(payload => {
   if (conn !== 'ok') throw hostError('APP_NOT_RUNNING');
   return native('browser-sync', payload, 60000);
@@ -730,24 +737,8 @@ const standalone = createStandaloneDownloads({
   detectPlatform: url => globalThis.FBIGParser.detectPlatform(url),
 });
 
-let browserWorkBusy = false;
-async function processBrowserWork() {
-  if (browserWorkBusy || conn !== 'ok') return;
-  browserWorkBusy = true;
-  let request;
-  try {
-    request = await native('browser-work');
-    if (!request?.token) return;
-    const result = await downloadTraceCutWork(request.url);
-    const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
-    const files = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
-    if (!files.length || files.some(file => file?.state !== 'complete' || !file.filename)) throw new Error('浏览器下载未完成');
-    await native('browser-work',{done:request.token,paths:files.map(file => file.filename)});
-  } catch (error) {
-    if (request?.token) await native('browser-work',{done:request.token,error:error.message}).catch(() => {});
-  } finally { browserWorkBusy = false; }
-}
-setInterval(processBrowserWork,3000);
+const processBrowserWork = createBrowserWorkRunner({api:chrome,native,connected:() => conn==='ok',download:downloadTraceCutWork,waitFile:waitBrowserFile});
+setInterval(() => processBrowserWork().catch(console.warn),3000);
 
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {

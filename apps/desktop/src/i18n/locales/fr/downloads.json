@@ -248,5 +248,7 @@
   "文字已写进素材库": "Texte ajouté à la Bibliothèque",
   "没能打开": "Ouverture impossible",
   "字幕没下成": "Impossible de télécharger les sous-titres",
-  "从列表里去掉": "Retirer de la liste"
+  "从列表里去掉": "Retirer de la liste",
+  "{n}秒后自动恢复，也可以现在重试": "Reprise automatique dans {n} secondes, ou réessayer maintenant",
+  "暂停自动恢复": "Suspendre la reprise automatique"
 }

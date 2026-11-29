@@ -597,6 +597,19 @@ export function createMock() {
     nextId: 100,
   };
   const subs = new Set<(ev: CaptaeEvent) => void>();
+  if (q.has("recovery")) {
+    const j = state.jobs.get(29);
+    if (j) {
+      j.state = "failed";
+      j.choose = false;
+      j.entries = [];
+      j.fmt = "MP4";
+      j.phase = "dl";
+      j.retryAt = Date.now() + 45_000;
+      j.fail = { code: "network", message: "播放器暂未提供媒体源", raw: "fixture: media_not_ready", action: "retry" };
+      j.err = j.fail.message;
+    }
+  }
   // 官网嵌演示版时带 &lang=en 之类：交给界面的数据（返回值、错误、事件）换成这种语言，中文原样（mock-i18n.ts）
   const loc = localizer(q.get("lang"));
   const emit = (ev: CaptaeEvent) =>
@@ -836,8 +849,9 @@ export function createMock() {
           break;
         case "pause":
           if (j.rec && j.state === "run") throw new Error("录直播不能暂停：点「停止并保存」把录到的部分放进素材库，或者「取消」");
-          if (j.state === "run" || j.state === "queue") {
+          if (j.state === "run" || j.state === "queue" || (j.state === "failed" && j.retryAt)) {
             j.state = "pause";
+            j.retryAt = undefined;
             j.speed = 0;
             log(j, "已暂停");
           }

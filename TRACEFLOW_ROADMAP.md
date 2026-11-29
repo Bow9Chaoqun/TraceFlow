@@ -1,0 +1,12 @@
+# TraceFlow authorised feature rollout
+
+The user approved all six items and multi-file/core changes on 2026-11-29, with automatic download recovery first. Source and signed GitHub updates may be pushed/published without another permission round. No feature authorises automatic removal of original media.
+
+1. **Automatic download recovery — in progress (0.3.4).** Confirmed causes: only rate-limit failures were scheduled; browser failures crossed the native boundary as untyped strings; TikTok readiness polling was limited and mixed probing with transfer; retry counts were not persisted. Add bounded recovery, fresh page/extractor reads, explicit authentication/verification stops, cancellation, durable browser checkpoints and tests. Publish this stage first.
+2. **Relink moved files — pending.** User chooses a file/folder; verify identity before changing registered paths. Preserve tags, categories, notes and original files. Support a batch scan with a review list.
+3. **Duplicate detection — pending.** Exact file hashes plus source/work identity. Group candidates and recommend the higher-quality copy; no automatic deletion. Clearly distinguish exact duplicates from same-work variants.
+4. **Video content search — pending.** Index timecoded subtitles/transcripts and make results jump to the matching video timestamp. Use the configured Codex/model service for semantic query expansion when requested, with lexical fallback and explicit indexing state for untranscribed videos.
+5. **Notes and saved clips — pending.** Persistent notes and time ranges with labels/use cases; jump back to the source video and export selected ranges via existing trim infrastructure.
+6. **Material package export — pending.** Export selected originals, cached covers, available subtitles, notes and source links together with a manifest. Skip/report missing files; avoid filename collisions and preserve source files.
+
+Every stage needs targeted regression tests, desktop UI verification where applicable, strict translations, reviewable diffs and a signed release. Keep this file current so remaining approved work is carried across chat compaction.

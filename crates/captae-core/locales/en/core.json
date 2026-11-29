@@ -355,5 +355,9 @@
   "正在下载字幕…": "Downloading subtitles…",
   "正在翻译字幕…": "Translating subtitles…",
   "正在保存字幕…": "Saving subtitles…",
-  "这是旧的 TikTok 临时媒体地址，缺少作品编号。请在浏览器打开具体作品，再从 TraceFlow 下载或复制作品链接重新添加": "This task contains an old temporary TikTok media URL without a work ID. Open the specific video in your browser, then download with TraceFlow or add its video page link again."
+  "这是旧的 TikTok 临时媒体地址，缺少作品编号。请在浏览器打开具体作品，再从 TraceFlow 下载或复制作品链接重新添加": "This task contains an old temporary TikTok media URL without a work ID. Open the specific video in your browser, then download with TraceFlow or add its video page link again.",
+  "{n}秒后自动恢复": {
+    "one": "Resume automatically in {n} second",
+    "other": "Resume automatically in {n} seconds"
+  }
 }

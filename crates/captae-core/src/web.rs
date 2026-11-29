@@ -48,7 +48,7 @@ struct BrowserWork {
     root: PathBuf,
     url: String,
     claimed: bool,
-    result: Option<std::result::Result<Vec<PathBuf>, String>>,
+    result: Option<std::result::Result<Vec<PathBuf>, crate::errors::Failure>>,
 }
 fn browser_work() -> &'static Mutex<HashMap<String, BrowserWork>> {
     static WORK: OnceLock<Mutex<HashMap<String, BrowserWork>>> = OnceLock::new();
@@ -61,16 +61,19 @@ impl Drop for WorkGuard { fn drop(&mut self) { browser_work().lock().unwrap().re
 impl Core {
     pub fn poll_browser_work(&self, request: &serde_json::Value) -> serde_json::Value {
         let mut work = browser_work().lock().unwrap();
+        if let Some(token) = request["active"].as_str() {
+            return serde_json::json!({"active":work.get(token).is_some_and(|w|w.root == self.paths.data && w.result.is_none())});
+        }
         if let Some(token) = request["done"].as_str() {
             if let Some(item) = work.get_mut(token).filter(|w|w.root == self.paths.data && w.claimed && w.result.is_none()) {
-                item.result = Some(if let Some(error) = request["error"].as_str() { Err(error.chars().take(1500).collect()) }
+                item.result = Some(if let Some(error) = request["error"].as_str() { Err(browser_failure(request["failureCode"].as_str().unwrap_or_default(), &error.chars().take(1500).collect::<String>())) }
                     else { Ok(request["paths"].as_array().into_iter().flatten().filter_map(|v|v.as_str().map(PathBuf::from)).take(100).collect()) });
             }
             return serde_json::json!({});
         }
         if let Some((token, item)) = work.iter_mut().find(|(_,w)|w.root == self.paths.data && !w.claimed) {
             item.claimed = true;
-            return serde_json::json!({"token":token,"url":item.url});
+            return serde_json::json!({"token":token,"url":item.url,"protocol":2});
         }
         serde_json::json!({})
     }
@@ -83,14 +86,33 @@ impl Core {
         loop {
             let result = browser_work().lock().unwrap().get(&guard.0).and_then(|w|w.result.clone());
             if let Some(result) = result {
-                let paths = result.map_err(|e|anyhow!(e))?;
+                let paths = result.map_err(anyhow::Error::new)?;
                 if paths.is_empty() { bail!("Browser returned no downloaded files"); }
                 return Ok(paths);
             }
-            if start.elapsed() > std::time::Duration::from_secs(360) { bail!("Browser download timed out. Check that TraceFlow is enabled in Chrome or Edge."); }
+            if start.elapsed() > std::time::Duration::from_secs(600) {
+                return Err(browser_failure("network", "Browser download timed out. Check that TraceFlow is enabled in Chrome or Edge.").into());
+            }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
     }
+}
+
+fn browser_failure(code: &str, message: &str) -> crate::errors::Failure {
+    use crate::errors::{ErrorCode, Failure};
+    let (kind, reason) = match code {
+        "media_not_ready" => (ErrorCode::Network, "browser_media_not_ready"),
+        "media_forbidden" => (ErrorCode::Network, "browser_media_forbidden"),
+        "network" => (ErrorCode::Network, "browser_network"),
+        "rate_limited" => (ErrorCode::RateLimited, "browser_rate_limited"),
+        "need_login" => (ErrorCode::NeedLogin, "browser_login"),
+        "need_verify" => (ErrorCode::NeedVerify, "browser_verification"),
+        "unavailable" => (ErrorCode::Unavailable, "browser_unavailable"),
+        "disk" => (ErrorCode::Disk, "browser_disk"),
+        "unsupported" => (ErrorCode::Unsupported, "browser_unsupported"),
+        _ => (ErrorCode::Unknown, "browser_unknown"),
+    };
+    Failure::new(kind, message, message).with_reason(reason)
 }
 
 /// 会话编号是插件生成的 UUID：只许字母、数字和连字符
@@ -785,6 +807,42 @@ mod tests {
             let parsed = tiktok_work_url(url).unwrap(); assert!(parsed.query().is_none());
         }
         for url in ["https://v16-webapp-prime.tiktok.com/video/tos/123", "https://www.tiktok.com/@a", "https://www.tiktok.com/explore", "https://www.tiktok.com.evil.example/@a/video/123"] {assert!(tiktok_work_url(url).is_none());}
+    }
+    #[test]
+    fn browser_failures_keep_machine_readable_recovery_decisions() {
+        use crate::errors::ErrorCode;
+        assert_eq!(browser_failure("media_not_ready","loading").code,ErrorCode::Network);
+        assert_eq!(browser_failure("media_forbidden","HTTP 403").reason.as_deref(),Some("browser_media_forbidden"));
+        for (code,kind) in [("need_verify",ErrorCode::NeedVerify),("need_login",ErrorCode::NeedLogin),("unavailable",ErrorCode::Unavailable),("disk",ErrorCode::Disk),("rate_limited",ErrorCode::RateLimited),("unknown",ErrorCode::Unknown)] {
+            assert_eq!(browser_failure(code,"fixture").code,kind);
+        }
+    }
+    #[tokio::test]
+    async fn browser_job_recovers_automatically_then_stops_for_verification() {
+        let d=tempfile::tempdir().unwrap();
+        let core=Core::open(crate::Options {paths:Paths::portable(d.path()),sidecar_dir:None,restore:false}).await.unwrap();
+        core.note_extension(Some("0.3.4".into()),Some("chrome".into()));
+        let job=core.add(crate::AddRequest {url:"https://www.tiktok.com/@fixture/video/123".into(),..Default::default()}).unwrap();
+        async fn claim(core:&Core)->serde_json::Value {
+            tokio::time::timeout(std::time::Duration::from_secs(10),async {
+                loop {
+                    let r=core.poll_browser_work(&serde_json::json!({}));
+                    if r["token"].is_string(){break r;}
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }).await.unwrap()
+        }
+        let first=claim(&core).await;
+        core.poll_browser_work(&serde_json::json!({"done":first["token"],"error":"fixture: player loading","failureCode":"media_not_ready"}));
+        let failed=core.wait(job.id).await.unwrap();
+        assert!(failed.retry_at.is_some()); assert_eq!(failed.auto_retries,0);
+        let second=claim(&core).await;
+        assert_ne!(first["token"],second["token"]);
+        assert_eq!(core.poll_browser_work(&serde_json::json!({"active":first["token"]}))["active"],false);
+        core.poll_browser_work(&serde_json::json!({"done":second["token"],"error":"fixture: verification required","failureCode":"need_verify"}));
+        let stopped=core.wait(job.id).await.unwrap();
+        assert_eq!(stopped.auto_retries,1);assert!(stopped.retry_at.is_none());
+        assert_eq!(stopped.fail.unwrap().code,crate::errors::ErrorCode::NeedVerify);
     }
 
     #[tokio::test]
