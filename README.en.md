@@ -1,5 +1,8 @@
 # Captae
 
+> **Fork notice:** Based on v0.3.0 with the TraceCut 2.0.3 workspace (seven-platform parsing, collection and batch downloads), TikTok browser-session imports, corrected plain-403 classification and new icons. See [FORK_CHANGES.md](FORK_CHANGES.md) for scope, limitations and build notes. Application updates are manual in this fork.
+
+
 [简体中文](README.md) | English
 
 A local media downloader and manager for macOS, Windows and Linux. Paste a link, or click “Download” next to a video in your browser: Captae picks the quality, downloads it, saves it as a file that's easy to use, and adds it to a library you can search by subtitles.

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>Captae · TraceCut 工作台</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../icons/icon-48.png" alt="" width="24" height="24" class="brand-mark">
+        <div class="brand-text">
+          <span class="brand-name">溯刻</span>
+          <span class="brand-en">TraceCut</span>
+        </div>
+      </div>
+
+      <label class="switch-control" for="auto-collect-chk">
+        <span class="switch-text">自动采集</span>
+        <input type="checkbox" id="auto-collect-chk" switch style="accent-color: var(--accent)" checked>
+      </label>
+    </header>
+
+    <section class="monitor" aria-label="当前页面时间码">
+      <div class="monitor-head">
+        <span id="current-tab-caption" class="monitor-caption">当前页面</span>
+        <button type="button" id="refresh-tab-btn" class="ghost-action">刷新检测</button>
+      </div>
+      <div id="current-tab-body" class="monitor-empty">正在读取当前标签页...</div>
+    </section>
+
+    <nav class="workspace-nav" role="tablist" aria-label="工作区切换">
+      <button
+        type="button"
+        role="tab"
+        id="tab-lookup"
+        class="nav-tab is-active"
+        aria-selected="true"
+        aria-controls="pane-lookup"
+      >
+        链接解析
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="tab-archive"
+        class="nav-tab"
+        aria-selected="false"
+        aria-controls="pane-archive"
+      >
+        采集库
+        <span id="collected-count" class="count-badge">0</span>
+      </button>
+    </nav>
+
+    <main class="workspace-body">
+      <section id="pane-lookup" role="tabpanel" aria-labelledby="tab-lookup" class="pane">
+        <form id="lookup-form" class="lookup-bar" novalidate>
+          <input
+            id="url-input"
+            type="text"
+            placeholder="粘贴抖音、快手、小红书、TK、IG、FB 或 X 链接/口令"
+            aria-label="社交媒体视频或图文链接与分享口令"
+            autocomplete="off"
+          >
+          <button type="button" id="local-download-btn" class="solid-btn hidden">下载作品</button>
+          <button type="submit" id="lookup-btn" class="solid-btn">解析</button>
+        </form>
+
+        <label class="flat-check" for="tab-fallback-chk">
+          <input type="checkbox" id="tab-fallback-chk" class="flat-check-input" checked>
+          <span class="flat-check-label">读取受阻时自动后台解析</span>
+        </label>
+
+        <div id="transfer-error" class="notice error hidden" role="alert"></div>
+        <div id="lookup-status" class="notice hidden" role="status"></div>
+        <div id="lookup-result" class="readout-panel hidden"></div>
+
+        <div class="sublist-header">
+          <span class="sublist-title">近期手动解析</span>
+          <button type="button" id="clear-history-btn" class="ghost-action" disabled>清空解析记录</button>
+        </div>
+        <div id="history-clear-status" role="status"></div>
+        <ul id="history-list" class="log-list scroller is-empty">
+          <li class="empty-hint">支持直接粘贴海内外七大平台链接或分享口令</li>
+        </ul>
+      </section>
+
+      <section id="pane-archive" role="tabpanel" aria-labelledby="tab-archive" class="pane hidden">
+        <div class="archive-toolbar">
+          <div class="archive-actions">
+            <button type="button" id="export-csv-btn" class="secondary-btn" disabled>导出 CSV</button>
+            <button type="button" id="copy-all-btn" class="secondary-btn" disabled>复制表格</button>
+          </div>
+          <button type="button" id="clear-collected-btn" class="ghost-action danger-text" disabled>清空采集库</button>
+        </div>
+        <div id="archive-clear-status" role="status"></div>
+        <ul id="collected-list" class="log-list archive-list scroller is-empty">
+          <li class="empty-hint">浏览视频或图文时，精确发布日期与链接会自动归档于此</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <script src="../shared/parser.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

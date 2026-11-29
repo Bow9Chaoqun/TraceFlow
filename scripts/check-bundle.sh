@@ -374,7 +374,14 @@ section "9. 应用内更新（docs/DESIGN.md 第 15 节）"
 want_pub="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$ROOT/apps/desktop/src-tauri/tauri.conf.json" 2>/dev/null)"
 main_strs="$(strings -a "$main")"
 if [[ -n "$want_pub" ]] && grep -qF -- "$want_pub" <<<"$main_strs"; then pass "桌面端里的更新公钥和 tauri.conf.json 一致"; else fail "桌面端里没有 tauri.conf.json 里的更新公钥"; fi
-if grep -qF "https://github.com/sol1560/Captae/releases/latest/download/latest.json" <<<"$main_strs"; then pass "更新地址是 GitHub 上的正式地址"; else fail "桌面端里没有正式的更新地址"; fi
+want_endpoints="$(python3 -I -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["plugins"]["updater"]["endpoints"]))' "$ROOT/apps/desktop/src-tauri/tauri.conf.json")"
+if [[ -z "$want_endpoints" ]]; then
+  if grep -qF "https://github.com/sol1560/Captae/releases/latest/download/latest.json" <<<"$main_strs"; then fail "手动更新的修改版仍带着上游自动更新地址"; else pass "修改版禁用自动应用更新，没有上游更新地址"; fi
+else
+  while IFS= read -r endpoint; do
+    if grep -qF -- "$endpoint" <<<"$main_strs"; then pass "更新地址和 tauri.conf.json 一致：$endpoint"; else fail "桌面端里没有配置的更新地址：$endpoint"; fi
+  done <<<"$want_endpoints"
+fi
 if grep -qE 'http://(127\.0\.0\.1|localhost)[^ ]*latest\.json' <<<"$main_strs"; then fail "测试用的本机更新地址混进了正式包"; else pass "没有测试用的本机更新地址"; fi
 ytv="$C/Resources/yt-dlp/version.txt"
 want_yt="$(sed -n 's/^YTDLP_VER="\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' "$ROOT/scripts/fetch-sidecars.sh" | head -1)"

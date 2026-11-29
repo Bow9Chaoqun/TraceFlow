@@ -1220,8 +1220,16 @@ fn classify_detail(text: &str, url: &str) -> Detail {
     // 12. 网站拒绝（403）：网页 403 多数是要在浏览器里确认；YouTube 下载时 403 是要确认不是机器人（先换客户端重试，见 queue.rs）。
     // 其他网站下载媒体时才 403（ZDF：信息接口不限地区，媒体地址按地区拦），多半是地区限制，别说成人机验证
     if st == Some(403) || has(&e, &["403 forbidden", "forbidden"]) {
+        // TikTok 普通网页 403 不是验证码证据；同一作品在浏览器里可能仍能正常播放。
+        // 真正的 captcha / bot challenge 已在上面的明确特征分支处理。
+        if site_name(url) == Some("TikTok") {
+            return Detail::says(Unsupported, tr!("{site}拒绝了下载请求（403），可能要先在网页里打开一次，或用浏览器插件下载", site = dynamic("TikTok")));
+        }
         if has(&e, &["unable to download video data", "server returned 403"]) && site_name(url) != Some("YouTube") {
             return Detail::says(Geo, tr!("网站拒绝了下载（403），可能有地区限制，换个网络再试"));
+        }
+        if site_name(url) != Some("YouTube") {
+            return Detail::says(Unsupported, http_status(403, url).message);
         }
         return plain(NeedVerify);
     }
@@ -1290,7 +1298,8 @@ pub fn http_status(status: u16, url: &str) -> Failure {
         // 直链、签名过期的地址回 400 多半是链接失效了
         400 | 404 | 410 => ErrorCode::Unavailable,
         401 => ErrorCode::NeedLogin,
-        403 => ErrorCode::NeedVerify,
+        403 if site_name(url) == Some("YouTube") => ErrorCode::NeedVerify,
+        403 => ErrorCode::Unsupported,
         418 => ErrorCode::Blocked,
         429 => ErrorCode::RateLimited,
         451 => ErrorCode::Geo,
@@ -1302,7 +1311,7 @@ pub fn http_status(status: u16, url: &str) -> Failure {
         ErrorCode::Unavailable => (tr!("文件不存在（{status}），链接可能已经失效", status = status), None),
         ErrorCode::Blocked => (tr!("这个网站拒绝了你现在的网络（HTTP 418），换个网络或代理再试"), None),
         // 说法结尾带着「用浏览器插件下载」：插件里显示去掉它的短说法
-        ErrorCode::NeedVerify => match site_name(url) {
+        c if status == 403 && matches!(c, ErrorCode::NeedVerify | ErrorCode::Unsupported) => match site_name(url) {
             Some(n) => {
                 let n = dynamic(n);
                 (
@@ -1478,6 +1487,25 @@ mod tests {
     }
 
     #[test]
+    fn tiktok_plain_403_is_not_a_captcha() {
+        let url = "https://www.tiktok.com/@lina111i/video/7712823127293709590";
+        let raw = "ERROR: [TikTok] 7712823127293709590: Unable to download webpage: HTTP Error 403: Forbidden (caused by <HTTPError 403: Forbidden>)";
+        let f = classify(raw, url);
+        assert_eq!(f.code, ErrorCode::Unsupported);
+        assert!(!f.message.contains("人机验证"));
+        assert_eq!(code("ERROR: [TikTok] captcha challenge: HTTP Error 403: Forbidden", url), ErrorCode::NeedVerify);
+    }
+
+    #[test]
+    fn plain_http_403_does_not_prove_a_challenge() {
+        for url in ["https://www.douyin.com/video/7451234567890123456", "https://www.kuaishou.com/short-video/fixture123", "https://www.xiaohongshu.com/explore/69290b000000000001234567", "https://www.instagram.com/reel/DAbcdEf1234/", "https://www.facebook.com/reel/123456789/", "https://x.com/test/status/2000000000000000000", "https://example.com/watch/1"] {
+            assert_eq!(code("ERROR: Unable to download webpage: HTTP Error 403: Forbidden", url), ErrorCode::Unsupported, "{url}");
+            assert_eq!(http_status(403, url).code, ErrorCode::Unsupported, "{url}");
+            assert_eq!(code("ERROR: captcha challenge: HTTP Error 403: Forbidden", url), ErrorCode::NeedVerify, "{url}");
+        }
+    }
+
+    #[test]
     fn need_verify() {
         let bot = "ERROR: [youtube] dQw4w9WgXcQ: Sign in to confirm you\u{2019}re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies. Also see  https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies  for tips on effectively exporting YouTube cookies";
         let f = classify(bot, YT);
@@ -1493,9 +1521,9 @@ mod tests {
         // 下载视频数据时 403（YouTube 要 PO Token 一类）
         let dl403 = "ERROR: unable to download video data: HTTP Error 403: Forbidden";
         assert_eq!(code(dl403, YT), ErrorCode::NeedVerify);
-        assert_eq!(http_status(403, "https://cdn.example.com/a.mp4").code, ErrorCode::NeedVerify);
+        assert_eq!(http_status(403, "https://cdn.example.com/a.mp4").code, ErrorCode::Unsupported);
         let a = classify_aria2(Some(22), "Exception: [AbstractCommand.cc:351] errorCode=22 URI=https://cdn.a.com/x.mp4\n  -> [HttpSkipResponseCommand.cc:219] errorCode=22 The response status is not successful. status=403", "https://cdn.a.com/x.mp4");
-        assert_eq!(a.code, ErrorCode::NeedVerify);
+        assert_eq!(a.code, ErrorCode::Unsupported);
     }
 
     #[test]

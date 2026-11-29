@@ -1,0 +1,607 @@
+import '../shared/parser.js';
+import './platform-media.js';
+const PlatformMedia = createTraceCutPlatformMedia(findPageGallery);
+
+const HISTORY_KEY = 'lookup_history';
+const COLLECTED_KEY = 'collected_items';
+const AUTO_COLLECT_KEY = 'auto_collect_enabled';
+const MAX_HISTORY = 20;
+const MAX_COLLECTED = 500;
+
+function normalizeUrl(raw) {
+  return FBIGParser.extractFirstUrl(raw);
+}
+
+async function saveHistory(entry) {
+  const data = await chrome.storage.local.get(HISTORY_KEY);
+  const list = Array.isArray(data[HISTORY_KEY]) ? data[HISTORY_KEY] : [];
+  const targetCanon = FBIGParser.canonicalizePostUrl(entry.url);
+  const filtered = list.filter((item) => FBIGParser.canonicalizePostUrl(item.url) !== targetCanon);
+  filtered.unshift(entry);
+  await chrome.storage.local.set({ [HISTORY_KEY]: filtered.slice(0, MAX_HISTORY) });
+}
+
+let archiveQueue = Promise.resolve();
+function queueArchive(operation) {
+  const result = archiveQueue.then(operation);
+  archiveQueue = result.catch(() => {});
+  return result;
+}
+
+function saveCollected(entry) {
+  return queueArchive(() => writeCollected(entry));
+}
+
+async function writeCollected(entry) {
+  const data = await chrome.storage.local.get([COLLECTED_KEY, AUTO_COLLECT_KEY]);
+  if (data[AUTO_COLLECT_KEY] === false) {
+    return {
+      saved: false,
+      autoCollectEnabled: false,
+      count: Array.isArray(data[COLLECTED_KEY]) ? data[COLLECTED_KEY].length : 0
+    };
+  }
+  const list = Array.isArray(data[COLLECTED_KEY]) ? data[COLLECTED_KEY] : [];
+  const targetCanon = FBIGParser.canonicalizePostUrl(entry.url);
+  const existingIdx = list.findIndex(
+    (item) => FBIGParser.canonicalizePostUrl(item.url) === targetCanon
+  );
+  const record = {
+    url: targetCanon || entry.url,
+    platform: entry.platform || 'unknown',
+    dateStr: entry.dateStr,
+    dateTimeStr: entry.dateTimeStr,
+    ymd: entry.ymd,
+    relative: entry.relative,
+    source: entry.source,
+    title: entry.title || '',
+    collectedAt: new Date().toISOString()
+  };
+  if (existingIdx !== -1) {
+    list.splice(existingIdx, 1);
+  }
+  list.unshift(record);
+  const trimmed = list.slice(0, MAX_COLLECTED);
+  await chrome.storage.local.set({ [COLLECTED_KEY]: trimmed });
+  return { saved: true, autoCollectEnabled: true, count: trimmed.length };
+}
+
+function waitForTabComplete(tabId, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(new Error('页面加载超时'));
+    }, timeoutMs);
+
+    function listener(updatedId, changeInfo) {
+      if (updatedId === tabId && changeInfo.status === 'complete') {
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    }
+
+    chrome.tabs.onUpdated.addListener(listener);
+    chrome.tabs.get(tabId).then(tab => listener(tabId, tab), () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      reject(new Error('作品标签页已关闭'));
+    });
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function lookupViaBackgroundTab(url, profileWork) {
+  let tab = null;
+  try {
+    tab = await chrome.tabs.create({ url, active: false });
+    await waitForTabComplete(tab.id, 15000);
+
+    // Retry briefly while SPA hydrates DOM/scripts
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await delay(attempt === 0 ? 1200 : 1000);
+      try {
+        const resp = await chrome.tabs.sendMessage(tab.id, profileWork ? {type:'GET_PROFILE_WORK',url} : {type:'GET_PAGE_DATE'});
+        if (resp?.ok && resp.result) {
+          return { ...resp.result, finalUrl: resp.url || url, method: '后台标签页解析' };
+        }
+      } catch {
+        // Content script might not be ready yet; try injecting once
+        if (attempt === 1) {
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              files: ['tracecut/shared/parser.js', 'tracecut/content/content.js']
+            });
+          } catch {
+            // Ignore injection errors on restricted pages
+          }
+        }
+      }
+    }
+    return null;
+  } finally {
+    if (tab?.id) {
+      try {
+        await chrome.tabs.remove(tab.id);
+      } catch {
+        // Tab already closed
+      }
+    }
+  }
+}
+
+async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
+  const url = normalizeUrl(rawUrl);
+  if (!url) {
+    return { ok: false, error: '请输入有效的链接' };
+  }
+
+  const platform = FBIGParser.detectPlatform(url);
+  if (!platform) {
+    return {
+      ok: false,
+      error: '仅支持抖音、快手、小红书、TikTok、Instagram、Facebook 和 X 链接或口令'
+    };
+  }
+
+  let finalUrl = url;
+  let fallbackDateOnlyResult = null;
+
+  // Fast path for X / Twitter status links via syndication JSON + Snowflake ID
+  if (platform === 'x') {
+    try {
+      if (new URL(url).hostname.toLowerCase() === 't.co') {
+        const redir = await fetch(url, { method: 'GET', redirect: 'follow' });
+        finalUrl = redir.url || url;
+      }
+      const xId = FBIGParser.extractTargetId(finalUrl);
+      if (xId) {
+        const base = { url: finalUrl, platform, mediaType: null, videoUrl: null, imageUrls: null };
+        const unix = FBIGParser.extractTwitterSnowflakeUnix(xId);
+        if (unix) {
+          fallbackDateOnlyResult = { ...base, ...FBIGParser.formatDateResult(unix, 'X推文ID解析'), method: '帖子 ID 解析' };
+        }
+        const synResp = await fetch(
+          `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(xId)}&token=x`,
+          {signal: AbortSignal.timeout(6000)}
+        );
+        if (synResp.ok) {
+          const text = await synResp.text();
+          const post = JSON.parse(text);
+          if (post.id_str === xId) {
+            const timestamp = FBIGParser.parseIsoToUnix(post.created_at);
+            const date = timestamp ? FBIGParser.formatDateResult(timestamp, 'X作品发布时间') : fallbackDateOnlyResult;
+            const media = FBIGParser.extractMediaFromHtml(text, finalUrl);
+            if (date && (media || (!post.mediaDetails?.length && !post.video && !post.photos?.length))) {
+              const result = { ...base, ...date, ...media, method: '直接解析' };
+              await saveHistory(result);
+              return { ok: true, result };
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through to standard/tab lookup
+    }
+  }
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      redirect: 'follow',
+      headers: {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+      }
+    });
+    const resolved = resp.url || url;
+    const samePost = !fallbackDateOnlyResult || FBIGParser.extractTargetId(resolved) === FBIGParser.extractTargetId(fallbackDateOnlyResult.url);
+    if (samePost) finalUrl = resolved;
+    if (resp.ok && samePost) {
+      const html = await resp.text();
+      const parsed = FBIGParser.extractFromHtml(html, finalUrl);
+      if (parsed) {
+        const localMedia = FBIGParser.usesLocalMedia(platform);
+        const media = localMedia ? null : FBIGParser.extractMediaFromHtml(html, finalUrl);
+        const hasMedia = Boolean(media?.videoUrl || media?.imageUrls?.length);
+        const candidate = {
+          ...parsed,
+          url: finalUrl,
+          platform,
+          method: '直接抓取',
+          mediaType: media?.mediaType || 'video',
+          videoUrl: media?.videoUrl || null,
+          imageUrls: media?.imageUrls || null
+        };
+        if (localMedia || hasMedia || !useTabFallback) {
+          await saveHistory(candidate);
+          return { ok: true, result: candidate };
+        }
+        // Keep date result as fallback while background tab attempts to resolve media stream
+        fallbackDateOnlyResult = candidate;
+      }
+    }
+  } catch {
+    // Fallback to background tab below
+  }
+
+  if (useTabFallback) {
+    let tabResult;
+    try {
+      tabResult = await lookupViaBackgroundTab(profileWork ? url : finalUrl, profileWork);
+    } catch (error) {
+      if (!fallbackDateOnlyResult) throw error;
+    }
+    if (tabResult && (platform !== 'x' || !fallbackDateOnlyResult ||
+        FBIGParser.extractTargetId(tabResult.finalUrl) === FBIGParser.extractTargetId(finalUrl))) {
+      const result = { ...tabResult, url: tabResult.finalUrl || finalUrl, platform };
+      if (result.dateTimeStr) await saveHistory(result);
+      return { ok: true, result };
+    }
+  }
+
+  if (fallbackDateOnlyResult) {
+    await saveHistory(fallbackDateOnlyResult);
+    return { ok: true, result: fallbackDateOnlyResult };
+  }
+
+  return {
+    ok: false,
+    error: '未能提取到发布日期（可能需要先在浏览器登录对应账号，或该链接为私密/失效内容）'
+  };
+}
+
+async function findPageGallery(url, tabId) {
+  const id = FBIGParser.extractTargetId(url);
+  if (!id || FBIGParser.detectPlatform(url) !== 'douyin') return null;
+  const tabs = await chrome.tabs.query({ url: 'https://*.douyin.com/*' });
+  tabs.sort((a, b) => Number(b.id === tabId) - Number(a.id === tabId));
+  for (const tab of tabs) {
+    try {
+      const gallery = await chrome.tabs.sendMessage(tab.id, { type: 'GET_DOUYIN_GALLERY', id });
+      if (gallery?.id === id && gallery.images?.length) return gallery;
+    } catch {
+      // The page may have closed or may not have the content script yet.
+    }
+  }
+  return null;
+}
+
+async function downloadLocalWork(rawUrl, tabId, published, skip = []) {
+  const downloads = [];
+  let url = normalizeUrl(rawUrl);
+  if (!FBIGParser.usesLocalMedia(FBIGParser.detectPlatform(url))) {
+    return { ok: false, label: '请输入抖音、快手或小红书作品链接' };
+  }
+  try {
+    await PlatformMedia.download(url, tabId, published, skip, downloads);
+    return { ok: true, downloads };
+  } catch (error) {
+    const label = error.message || '无法读取平台媒体';
+    return { ok: false, label, downloads };
+  }
+}
+
+// Close the background profile tab with its list, unless the user navigated elsewhere.
+chrome.tabs.onRemoved.addListener(async listId => {
+  const name = 'profileSource:' + listId;
+  const record = (await chrome.storage.session.get(name))[name];
+  if (!record) return;
+  await chrome.storage.session.remove(name);
+  const tab = await chrome.tabs.get(record.id).catch(() => null);
+  if (tab && FBIGParser.profileKey(tab.url) === record.key) {
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+});
+
+// Runs in the work page so the player and the download use the same browser session.
+async function prepareTikTokFile(id, preferredUrl) {
+  const candidates = new Set([preferredUrl]);
+  const failedUrls = [];
+  const script = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+  let item;
+  try {
+    item = JSON.parse(script?.textContent || '{}').__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
+  } catch { /* The player can still provide the source. */ }
+  if (String(item?.id) === id) {
+    candidates.add(item.video?.playAddr);
+    for (const bitrate of item.video?.bitrateInfo || []) {
+      for (const address of bitrate.PlayAddr?.UrlList || []) candidates.add(address);
+    }
+    candidates.add(item.video?.downloadAddr);
+  }
+  const wrapper = Array.from(document.querySelectorAll('[id^="xgwrapper-"]'))
+    .find(el => /^xgwrapper-\d+-(\d+)$/.exec(el.id)?.[1] === id);
+  const player = wrapper?.matches('video') ? wrapper : wrapper?.querySelector('video');
+  if (player) {
+    candidates.add(player.currentSrc);
+    candidates.add(player.src);
+    for (const source of player.querySelectorAll('source[src]')) candidates.add(source.src);
+  }
+  if (![...candidates].some(Boolean)) return null;
+  let reason = '本作品未提供可下载的视频';
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !URL.canParse(candidate)) continue;
+    const asset = new URL(candidate);
+    const samePageBlob = asset.protocol === 'blob:' && asset.origin === location.origin;
+    const platformMedia = asset.protocol === 'https:' && !asset.username && !asset.password && !asset.port &&
+      ['tiktok.com','tiktokcdn.com','tiktokcdn-us.com'].some(d => asset.hostname === d || asset.hostname.endsWith('.'+d));
+    if (!samePageBlob && !platformMedia) continue;
+    try {
+      const response = await fetch(candidate,{credentials:'include',signal:AbortSignal.timeout(45000)});
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (candidate.startsWith('https://')) failedUrls.push(candidate);
+        reason = 'TikTok 媒体请求返回 HTTP ' + response.status;
+        continue;
+      }
+      const blob = await response.blob();
+      if (await blob.slice(4,8).text() !== 'ftyp') continue;
+      const url = URL.createObjectURL(blob);
+      setTimeout(() => URL.revokeObjectURL(url),120000);
+      return {url};
+    } catch (error) {
+      if (candidate.startsWith('https://')) failedUrls.push(candidate);
+      reason = '读取 TikTok 播放器媒体失败：' + error.message;
+    }
+  }
+  return {error:reason, failedUrls};
+}
+
+function isTikTokDownloadUrl(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+    /(^|\.)(tiktok\.com|tiktokcdn\.com|tiktokcdn-us\.com)$/.test(url.hostname);
+}
+
+async function downloadTikTokWork(url, sourceTabId, videoUrl) {
+  const id = FBIGParser.extractTargetId(url);
+  if (!id || FBIGParser.detectPlatform(url) !== 'tiktok') throw new Error('需要 TikTok 单条作品链接');
+  const preferredUrl = isTikTokDownloadUrl(videoUrl) ? videoUrl : null;
+  const date = FBIGParser.formatDateResult(FBIGParser.extractTikTokSnowflakeUnix(id), '视频 ID');
+  const filename = ['tk', date?.ymd, id].filter(Boolean).join('-') + '.mp4';
+  const openTabs = await chrome.tabs.query({url:'https://*.tiktok.com/*'});
+  const source = openTabs.find(tab => tab.id === sourceTabId);
+  const matchingTab = openTabs.find(tab => FBIGParser.extractTargetId(tab.url) === id);
+  const canonical = new URL(url);
+  const hasWorkLink = canonical.protocol === 'https:' &&
+    /^\/@[^/]+\/video\/(\d+)\/?$/.exec(canonical.pathname)?.[1] === id;
+  let tab = source || matchingTab;
+  let createdTab;
+  try {
+    const tried = new Set();
+    let downloadError;
+    async function tryDirect(urls) {
+      for (const candidate of urls) {
+        if (!isTikTokDownloadUrl(candidate) || tried.has(candidate)) continue;
+        tried.add(candidate);
+        try {
+          const downloadId = await chrome.downloads.download({url:candidate, filename, conflictAction:'uniquify'});
+          return {ok:true, downloadId};
+        } catch (error) { downloadError = error; }
+      }
+    }
+    async function readPlayer(preferred) {
+      const [frame] = await chrome.scripting.executeScript({
+        target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null]
+      }).catch(() => []);
+      return frame?.result;
+    }
+    let media = tab ? await readPlayer(preferredUrl) : null;
+    if (!media?.url) {
+      const direct = await tryDirect(media ? media.failedUrls || [] : [preferredUrl]);
+      if (direct) return direct;
+    }
+    if (!media?.url && hasWorkLink) {
+      createdTab = await chrome.tabs.create({url,active:false});
+      tab = createdTab;
+      for (let attempt = 0; attempt < 45; attempt++) {
+        const current = await chrome.tabs.get(tab.id);
+        if (current.url && new URL(current.url).pathname === '/404') break;
+        if (FBIGParser.extractTargetId(current.url) === id) {
+          const result = await readPlayer();
+          if (result) { media = result; break; }
+        }
+        await delay(400);
+      }
+    }
+    if (!media?.url) {
+      const direct = await tryDirect(media?.failedUrls || []);
+      if (direct) return direct;
+      throw downloadError || new Error(media?.error || '未找到这条视频的媒体源，请用分享链接重试');
+    }
+    // Keep the originating document alive until the browser accepts its blob.
+    const downloadId = await downloadPageBlob(tab.id,media.url,filename);
+    return {ok:true,downloadId};
+  } finally {
+    if (createdTab) await chrome.tabs.remove(createdTab.id).catch(() => {});
+  }
+}
+
+function downloadPageBlob(tabId, blobUrl, filename) {
+  return new Promise((resolve,reject) => {
+    function cleanup() {
+      clearTimeout(timer);
+      chrome.downloads.onCreated.removeListener(created);
+    }
+    function created(item) {
+      if (item.url !== blobUrl) return;
+      cleanup();
+      resolve(item.id);
+    }
+    const timer = setTimeout(() => { cleanup(); reject(new Error('浏览器没有接受下载')); },12000);
+    chrome.downloads.onCreated.addListener(created);
+    chrome.scripting.executeScript({target:{tabId},injectImmediately:true,func:(url,filename) => {
+      if (!url.startsWith('blob:' + location.origin + '/')) throw new Error('作品页面已切换');
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+    },args:[blobUrl,filename]})
+      .catch(error => {cleanup();reject(error);});
+  });
+}
+
+// A request ID belongs to one button click in the initiating tab.
+async function trackPageDownload(result, message, tabId) {
+  if (!result?.ok || !message.progressId || tabId == null) return result;
+  const ids = result.downloads?.map(entry => entry.id) ?? [result.downloadId];
+  if (!ids.length) return {ok:false, label:'失败'};
+  const started = Date.now();
+  let lastChange = started;
+  let previousState;
+  let previousPercent;
+  while (Date.now() - started < 300000) {
+    const items = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
+    if (items.some(item => !item || item.state === 'interrupted')) return {ok:false, label:'失败'};
+    const complete = items.filter(item => item.state === 'complete').length;
+    const first = items[0];
+    const gallery = ids.length > 1 || Boolean(result.downloads && /\.(?:jpe?g|png|webp|gif|avif|heic|heif)$/i.test(first.filename));
+    const state = items.map(item => item.bytesReceived + '/' + item.state).join(',');
+    if (state !== previousState) {
+      previousState = state;
+      lastChange = Date.now();
+    }
+    const percent = complete === ids.length ? 100 : gallery ? Math.min(99, Math.round(complete / ids.length * 100)) :
+      first.totalBytes > 0 ? Math.min(99, Math.floor(first.bytesReceived / first.totalBytes * 100)) : 0;
+    if (percent !== previousPercent) {
+      await chrome.tabs.sendMessage(tabId, {type:'DOWNLOAD_PROGRESS', progressId:message.progressId, percent});
+      previousPercent = percent;
+    }
+    if (complete === ids.length) return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'};
+    if (Date.now() - lastChange >= 15000) break;
+    await delay(600);
+  }
+  return {ok:false, label:'进度超时'};
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message?.type || _sender.id !== chrome.runtime.id) return false;
+  const replyDownload = result => trackPageDownload(result, message, _sender.tab?.id)
+    .then(sendResponse, () => sendResponse({ok:false, label:'失败'}));
+  if (message?.type === 'DOWNLOAD_PAGE_BLOB' && _sender.tab && message.progressId) {
+    downloadPageBlob(_sender.tab.id, message.url, message.filename)
+      .then(downloadId => replyDownload({ok:true, downloadId}), () => sendResponse({ok:false}));
+    return true;
+  }
+  if (message?.type === 'DOWNLOAD_TIKTOK_WORK') {
+    downloadTikTokWork(message.url, _sender.tab?.id ?? message.sourceTabId, message.videoUrl).then(replyDownload,error => sendResponse({ok:false,error:error.message}));
+    return true;
+  }
+  if (message?.type === 'DOWNLOAD_LOCAL_WORK') {
+    downloadLocalWork(message.url, _sender.tab?.id, message.published, Array.isArray(message.skip) ? message.skip : []).then(replyDownload);
+    return true;
+  }
+
+  if (message?.type === 'LOOKUP_URL') {
+    (async () => {
+      try {
+        sendResponse(await lookupUrl(message.url, message.useTabFallback !== false, message.profileWork === true));
+      } catch (error) {
+        sendResponse({ok: false, error: error.message || '无法读取作品页面'});
+      }
+    })();
+    return true;
+  }
+
+  if (message?.type === 'SAVE_HISTORY' && message.result) {
+    (async () => {
+      await saveHistory(message.result);
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (message?.type === 'CLEAR_COLLECTED') {
+    queueArchive(() => chrome.storage.local.remove(COLLECTED_KEY))
+      .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === 'RECORD_COLLECTED' && message.result) {
+    saveCollected(message.result)
+      .then(res => sendResponse({ ok: true, ...res }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (message?.type === 'DOWNLOAD_VIDEO' && message.url) {
+    (async () => {
+      try {
+        if (!isTraceCutMediaUrl(message.url)) throw new Error('不支持的媒体地址');
+        const safeName = (message.filename || `video-${Date.now()}.mp4`).replace(/[<>:"/\\|?*]+/g, '_');
+        const downloadId = await chrome.downloads.download({
+          url: message.url,
+          filename: safeName,
+          conflictAction: 'uniquify'
+        });
+        await replyDownload({ ok: true, downloadId });
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || '下载失败' });
+      }
+    })();
+    return true;
+  }
+
+  return false;
+});
+
+// Edge owns the download record. Keep the latest transfer error for the popup.
+chrome.downloads.onChanged.addListener(async (change) => {
+  if (!['complete','interrupted'].includes(change.state?.current)) return;
+  const [item] = await chrome.downloads.search({ id: change.id });
+  if (!item || item.byExtensionId !== chrome.runtime.id) return;
+  if (item.url.startsWith('blob:' + chrome.runtime.getURL(''))) {
+    await chrome.runtime.sendMessage({target:'image-transfer',release:item.url}).catch(() => {});
+  }
+  if (change.state.current === 'complete' || item.error === 'USER_CANCELED') return;
+  await chrome.storage.session.set({latestTransferError: '上次下载失败：' + (item.error || '下载中断')});
+});
+
+
+// Captae's failed extractor menu can explicitly retry through the transplanted browser path.
+export async function downloadTraceCutWork(rawUrl, tabId) {
+  const url = normalizeUrl(rawUrl);
+  const platform = FBIGParser.detectPlatform(url);
+  if (!platform || !FBIGParser.isVideoOrPostUrl(url)) throw new Error('需要单条公开作品链接');
+  let result;
+  if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId);
+  else if (platform === 'tiktok') result = await downloadTikTokWork(url, tabId);
+  else {
+    const page = tabId == null ? null : await chrome.tabs.sendMessage(tabId, {type:'GET_PROFILE_WORK',url}).catch(() => null);
+    const parsed = page?.ok ? page : await lookupUrl(url, true, true);
+    if (!parsed?.ok) throw new Error(parsed?.error || '无法读取作品媒体');
+    const work = parsed.result;
+    const images = Boolean(work.imageUrls?.length);
+    const media = images ? work.imageUrls : [work.videoUrl].filter(Boolean);
+    if (!media.length) throw new Error('作品未返回可下载媒体');
+    const domains = ['fbcdn.net','fbsbx.com','cdninstagram.com','twimg.com'];
+    const files = [];
+    for (const [index, raw] of media.entries()) {
+      const asset = new URL(raw);
+      if (asset.protocol !== 'https:' || asset.username || asset.password || asset.port ||
+          !domains.some(domain => asset.hostname === domain || asset.hostname.endsWith('.'+domain))) throw new Error('平台媒体地址不受支持');
+      const ext = images ? FBIGParser.imageUrlExtension(raw) || 'jpg' : 'mp4';
+      const stem = (work.title || FBIGParser.extractTargetId(url) || '作品').replace(/[\u0000-\u001f<>:"/\\|?*]/g,'_').slice(0,80);
+      const id = await chrome.downloads.download({url:raw,filename:stem+'-'+(index+1)+'.'+ext,conflictAction:'uniquify'});
+      files.push({index,id});
+    }
+    result = {ok:true,downloads:files};
+  }
+  if (!result?.ok) throw new Error(result?.label || result?.error || '下载失败');
+  const complete = await trackPageDownload(result, {progressId:crypto.randomUUID()}, tabId);
+  if (!complete?.ok) throw new Error(complete?.label || '下载失败');
+  return complete;
+}
+
+
+export function isTraceCutMediaUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      ['fbcdn.net','fbsbx.com','cdninstagram.com','twimg.com','tiktok.com','tiktokcdn.com','tiktokcdn-us.com'].some(d => url.hostname === d || url.hostname.endsWith('.'+d));
+  } catch { return false; }
+}

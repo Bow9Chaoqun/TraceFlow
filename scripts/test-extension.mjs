@@ -115,6 +115,35 @@ test('TikTok：编号从播放器外层的 xgwrapper 取', () => {
   assert.equal(o.match('7312345678901234567'), true);
 });
 
+test('TikTok：当前作品的浏览器媒体不必再次交给网页提取器', () => {
+  const id = '7712823127293709590';
+  const url = 'https://v16.tiktokcdn-us.com/video.mp4?token=sample';
+  const here = loc(`https://www.tiktok.com/@lina111i/video/${id}`);
+  const v = { currentSrc: url, src: '', querySelectorAll: () => [] };
+  const doc = { getElementById: () => ({ textContent: JSON.stringify({ __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: { id, video: { playAddr: url } } } } } }) }) };
+  assert.deepEqual(tt.browserMedia(v, { key: id, byUrl: true }, doc, here), [url]);
+  assert.deepEqual(tt.browserMedia(v, { key: '7712823127293709591', byUrl: true }, doc, here), []);
+  assert.deepEqual(tt.browserMedia(v, { key: id, byUrl: true }, { getElementById: () => null }, here), [], 'SPA 页面数据还没对上时不能下载旧播放器');
+  assert.equal(tt.allowedMediaUrl('https://tiktok.com.attacker.example/video.mp4', here), false);
+  assert.equal(tt.allowedMediaUrl('https://attacker@www.tiktok.com/video.mp4', here), false);
+  assert.equal(tt.allowedMediaUrl('blob:https://attacker.example/id', here), false);
+});
+
+test('TikTok：浏览器下载保留会话，并拒绝验证页冒充视频', async () => {
+  const bytes = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109]);
+  let credentials;
+  const fetcher = async (_url, opts) => { credentials = opts.credentials; return new Response(bytes); };
+  const blob = await tt.fetchBrowserVideo(['https://v16.tiktokcdn-us.com/video.mp4'], { fetcher });
+  assert.equal(credentials, 'include');
+  assert.equal(blob.size, bytes.length);
+  await assert.rejects(tt.fetchBrowserVideo(['https://v16.tiktokcdn-us.com/video.mp4'], { fetcher: async () => new Response('<html>captcha</html>') }));
+  await assert.rejects(tt.fetchBrowserVideo(['https://v16.tiktokcdn-us.com/video.mp4'], { maxBytes: 4, fetcher }));
+  let called = false;
+  const ac = new AbortController(); ac.abort();
+  await assert.rejects(tt.fetchBrowserVideo(['https://v16.tiktokcdn-us.com/video.mp4'], { signal: ac.signal, fetcher: async () => { called = true; return new Response(bytes); } }));
+  assert.equal(called, false, '取消后不得继续发网络请求');
+});
+
 test('字幕语言代码：B 站 AI 字幕 ai-zh 的语言是 zh（原来取成 ai，显示成「ai（ZH）」）', () => {
   assert.equal(subs.langBase('ai-zh'), 'zh');
   assert.equal(subs.langBase('AI-en'), 'en');

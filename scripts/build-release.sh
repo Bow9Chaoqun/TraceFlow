@@ -92,6 +92,14 @@ echo "编译时去掉本机路径：${#remaps[@]} 条规则"
 DMG_SRC="$ROOT/apps/desktop/src-tauri/dmg"
 app="$ROOT/target/release/bundle/macos/Captae.app"
 [[ -d "$app" ]] || { echo "没找到编译出来的 $app" >&2; exit 1; }
+
+# Tauri 的资源复制会展开 yt-dlp/Python.framework 的符号链接。
+# 外层 _internal/Python 变成独立文件后，原 framework 签名找不到 Info.plist 而失效。
+# 附带程序刚在 fetch-sidecars 中验证过；恢复原树（ditto 保留链接）再封 app。
+engine_src="$ROOT/apps/desktop/src-tauri/binaries/yt-dlp"
+[[ -x "$engine_src/yt-dlp_macos" ]] || { echo "缺少验证过的 yt-dlp" >&2; exit 1; }
+rm -rf "$app/Contents/Resources/yt-dlp"
+ditto "$engine_src" "$app/Contents/Resources/yt-dlp"
 work="$ROOT/target/release/notary"
 mkdir -p "$work"
 
@@ -139,7 +147,8 @@ if [[ "$identity" != "-" ]]; then
     staple "$app"
   fi
 else
-  # Tauri 已经本地签好；去掉可能带着的隔离属性（见 sign-macos.sh）
+  # 恢复资源树后重新封本地签名；不启用需要 Team ID 的 hardened runtime。
+  codesign --force --sign - "$app"
   xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 fi
 

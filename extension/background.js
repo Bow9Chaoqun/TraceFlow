@@ -1,3 +1,4 @@
+import { downloadTraceCutWork } from './tracecut/background/service-worker.js';
 /* Captae 插件后台：
  * 1. 旁听网络请求，记下每个标签页里出现的视频、声音、大图和 M3U8（只看，不拦）
  * 2. 通过 Native Messaging 和电脑上的 Captae 说话（app.captae.bridge），每分钟打一次招呼
@@ -689,11 +690,18 @@ function addCover(t, image) {
 
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m?.t) return false; // TraceCut messages have a separate listener.
   const tabId = m.tabId ?? sender.tab?.id;
   (async () => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
     switch (m.t) {
+      case 'tracecut-download': return downloadTraceCutWork(m.url, tabId);
+      case 'tracecut-open': {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        await chrome.tabs.create({ url: chrome.runtime.getURL('tracecut/popup/popup.html') + (tab?.id ? '?sourceTabId=' + tab.id : '') });
+        return {};
+      }
       case 'state': {
         // 面板打开时让网页再报一次元素里的大图和媒体（懒加载的、浏览器缓存里的）
         const media = tabId != null && tabId >= 0 ? await chrome.tabs.sendMessage(tabId, { t: 'collect' }).catch(() => null) : null;
@@ -755,7 +763,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       case 'shot': return chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 82 });
       // 存网页、复刻整站的文件交给 Captae：经宿主一块一块地写进暂存文件夹，最后一次 import 交给桌面端放进素材库（宿主一条消息最多 8 MB）
       case 'web-put': return native('web-put', { session: m.session, path: m.path, text: m.text, b64: m.b64, append: !!m.append }, 60000);
-      case 'web-import': return webImport(m.session, m.kind, m.meta || {});
+      case 'web-import': return webImport(m.session, m.kind, m.meta || {}, m.kind === 'video');
       // 存网页交给 Captae 没成、改存到下载文件夹：暂存的也删掉
       case 'web-cancel': return native('web-cancel', { session: m.session }, 15000);
       // 复刻整站（lib/clone.js）：在录制窗口里录，进度和结果发回点开始的那个标签页的卡片
@@ -877,6 +885,7 @@ async function broadcastSettings() {
 async function menus() {
   await langReady;
   await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: 'captae-tracecut', title: 'TraceCut', contexts: ['action', 'page'] });
   chrome.contextMenus.create({ id: 'captae-dl', title: tr('用 Captae 下载'), contexts: ['link', 'video', 'audio', 'image'] });
   chrome.contextMenus.create({ id: 'captae-ai', title: tr('用 Captae 发给 AI'), contexts: ['link', 'video', 'page'] });
   // X 帖子：帖子的链接上、帖子页面上
@@ -892,6 +901,10 @@ chrome.runtime.onInstalled.addListener(() => {
   connState();
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'captae-tracecut') {
+    await chrome.tabs.create({ url: chrome.runtime.getURL('tracecut/popup/popup.html') + (tab?.id ? '?sourceTabId=' + tab.id : '') });
+    return;
+  }
   if (!tab) return;
   if (info.menuItemId === 'captae-ximg' || info.menuItemId === 'captae-ximg-page') {
     chrome.tabs.sendMessage(tab.id, { t: 'ctx-ximg', url: info.linkUrl || info.pageUrl }).catch(() => {});

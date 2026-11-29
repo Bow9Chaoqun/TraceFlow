@@ -999,7 +999,7 @@ mod tests {
     #[test]
     fn segment_failures() {
         let f = seg_failure("https://cdn.a.com/s1.ts → HTTP 403", "https://cdn.a.com/index.m3u8");
-        assert_eq!(f.code, ErrorCode::NeedVerify);
+        assert_eq!(f.code, ErrorCode::Unsupported);
         assert!(f.raw.contains("s1.ts"));
         assert_eq!(seg_failure("https://cdn.a.com/s1.ts → HTTP 404", "https://cdn.a.com/index.m3u8").code, ErrorCode::Unavailable);
         let f = seg_failure("https://cdn.a.com/s1.ts → 30 秒没有收到数据", "https://cdn.a.com/index.m3u8");

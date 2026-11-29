@@ -19,6 +19,74 @@ export function xgIdOf(v) {
   return '';
 }
 
+// TraceCut 2.0.3 的浏览器会话下载思路：只取已经属于当前作品的播放器/页面数据，
+// 不重新请求作品网页，不解验证码，也不把一个推荐视频的地址当成另一个作品。
+export function allowedMediaUrl(value, loc = location) {
+  try {
+    const u = new URL(value);
+    if (u.protocol === 'blob:') return u.origin !== 'null' && u.origin === loc.origin;
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
+      ['tiktok.com', 'tiktokcdn.com', 'tiktokcdn-us.com'].some(d => u.hostname === d || u.hostname.endsWith(`.${d}`));
+  } catch { return false; }
+}
+
+export function browserMedia(v, own, doc = document, loc = location) {
+  let page;
+  try { page = new URL(loc.href); } catch { return []; }
+  if (!own?.key || page.protocol !== 'https:' || !["tiktok.com", "www.tiktok.com"].includes(page.hostname)) return [];
+  const id = String(own.key);
+  const pageId = loc.pathname.match(/^\/@[^/]*\/video\/(\d+)/)?.[1];
+  if ((own.byUrl && pageId !== id) || (!own.byUrl && xgIdOf(v) !== id)) return [];
+  const urls = [];
+  let item;
+  try {
+    item = JSON.parse(doc.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__')?.textContent || '{}')
+      .__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
+  } catch { /* 播放器仍可能提供地址 */ }
+  // 仅由页面网址认出的播放器，还要有同编号页面数据，不能把 SPA 上一个作品的 src 下成新作品。
+  if (own.byUrl && String(item?.id) !== id) return [];
+  if (String(item?.id) === id) {
+    urls.push(item.video?.playAddr);
+    for (const b of item.video?.bitrateInfo || []) urls.push(...(b.PlayAddr?.UrlList || []));
+    urls.push(item.video?.downloadAddr);
+  }
+  urls.push(v.currentSrc, v.src, ...[...v.querySelectorAll('source[src]')].map(s => s.src));
+  return [...new Set(urls.filter(u => typeof u === 'string' && allowedMediaUrl(u, loc)))];
+}
+
+export async function fetchBrowserVideo(urls, { signal, fetcher = fetch, maxBytes = 256 * 1024 * 1024 } = {}) {
+  let error = new Error('No readable TikTok player media');
+  for (const url of urls) {
+    signal?.throwIfAborted();
+    try {
+      const timeout = AbortSignal.timeout(45000);
+      const response = await fetcher(url, { credentials: 'include', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!response.ok || Number(response.headers.get('content-length')) > maxBytes) {
+        await response.body?.cancel();
+        throw new Error(`TikTok media HTTP ${response.status}`);
+      }
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('Empty media response');
+      const parts = [];
+      let size = 0;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > maxBytes) throw new Error('TikTok media exceeds 256 MB');
+          parts.push(value);
+        }
+      } catch (e) { await reader.cancel().catch(() => {}); throw e; }
+      const blob = new Blob(parts, { type: 'video/mp4' });
+      // HTTP 200 也可能是登录页/验证页；入库前后端还会用 ffprobe 再核对视频轨道。
+      if (blob.size < 12 || await blob.slice(4, 8).text() !== 'ftyp') throw new Error('Response is not an MP4 video');
+      return blob;
+    } catch (e) { signal?.throwIfAborted(); error = e; }
+  }
+  throw error;
+}
+
 /* ---- 网址稳定了没有、哪个视频最后开始播。第一次用到时才开始记 ---- */
 const SETTLE = 700;
 let watching = false, seen = { href: '', at: 0 }, lastPlay = null;

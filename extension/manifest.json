@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Captae",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "__MSG_description__",
   "default_locale": "en",
   "icons": {
@@ -30,7 +30,11 @@
     "contextMenus",
     "alarms",
     "cookies",
-    "debugger"
+    "debugger",
+    "downloads",
+    "scripting",
+    "declarativeNetRequestWithHostAccess",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -54,6 +58,42 @@
       ],
       "js": [
         "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.facebook.com/*",
+        "https://*.instagram.com/*",
+        "https://*.tiktok.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.douyin.com/*",
+        "https://*.iesdouyin.com/*",
+        "https://*.kuaishou.com/*",
+        "https://*.xiaohongshu.com/*"
+      ],
+      "js": [
+        "tracecut/content/network-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.facebook.com/*",
+        "https://*.instagram.com/*",
+        "https://*.tiktok.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.douyin.com/*",
+        "https://*.iesdouyin.com/*",
+        "https://*.kuaishou.com/*",
+        "https://*.xiaohongshu.com/*"
+      ],
+      "js": [
+        "tracecut/shared/parser.js",
+        "tracecut/content/content.js"
       ],
       "run_at": "document_idle"
     }
@@ -81,5 +121,5 @@
     }
   ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5VNNkYYNCOA53HBqfbi58YI+UqpE0/PTShcfl6XrcprflDeRu1ZG1pq7E/9ZdHtLlIgYlK6vNYHSI1NvIUwxlQtQE7qxj1J2UfRiGewVP4sDFOc4vEvtYuT07FdP5UKQjX2CIke8CgSdbm9wns89hojcjgpw6YWqOPiGE6fGDPPgYMR/qOuEbWQFZ0i2Dp21KItTnwS15nLtPZa06ka8QGVx+/c7B2aCbqZvSQ6WidqJ3TsKUukCR1qUXHvDJhSLMj1dMkU0ZU05CeXl60UfeXC2bzRsR/5OfAPC2hyjfpfOuX+NL4EapwZ/j5sBz9FXM4cbkN6nRwSeBNwhsWTIJQIDAQAB",
-  "minimum_chrome_version": "111"
+  "minimum_chrome_version": "116"
 }

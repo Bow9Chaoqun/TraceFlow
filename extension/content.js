@@ -424,6 +424,49 @@
 
   /* ---------------- 下载 ---------------- */
 
+  const browserDownloads = new WeakSet();
+  async function startBrowserDownload(v, m, force = false) {
+    if (browserDownloads.has(v)) return;
+    browserDownloads.add(v);
+    const ac = new AbortController();
+    const el = card();
+    let cancelled = false;
+    const stop = () => { cancelled = true; ac.abort(); dockOut(el); };
+    const status = h('span', { text: tr('正在下载') });
+    try {
+      if (!force) {
+        const dup = await send({ t: 'check', url: m.url }).catch(() => null);
+        if (dup?.found) return dupCard(dup, m, () => startBrowserDownload(v, m, true));
+      }
+      const own = ownerOf(v);
+      if (!own || own.key !== m.browser.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
+      const urls = site.browserMedia(v, own);
+      if (!urls.length) throw new Error(tr('没找到视频'));
+      el.append(
+        topBar(tr('正在下载'), { mark: icon('download', 18), onX: stop, xLabel: tr('取消') }).el,
+        mediaRow(m.name, m.dur, m.img, 'video').el,
+        h('div', { class: 'cx-wait' }, spinner(), status));
+      el._busy = true;
+      dockIn(el);
+      const blob = await site.fetchBrowserVideo(urls, { signal: ac.signal });
+      // 切换作品后不要把旧播放器的文件冠上新作品的标题。
+      if (ownerOf(v)?.key !== own.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
+      status.textContent = tr('正在放进素材库…');
+      const result = await toCaptae('video', { title: m.name, name: m.name, url: m.url, duration: m.browser.duration },
+        [{ path: 'video.mp4', blob, signal: ac.signal }]);
+      if (cancelled) return;
+      el._busy = false;
+      el.replaceChildren(
+        topBar(tr('下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
+        mediaRow(m.name, m.dur, m.img, 'video').el,
+        h('div', { class: 'cx-foot' }, btn(tr('在 Captae 里查看'), () => { dockOut(el); open({ asset: result.id }); }, { primary: true })));
+      autoClose(el, 8000);
+    } catch (e) {
+      dockOut(el);
+      if (!cancelled) problem(e, () => startBrowserDownload(v, m, true));
+    } finally { browserDownloads.delete(v); }
+  }
+
   /** target：{itemId}（插件嗅探到的条目）或 {url}；ch：清晰度选择；info：卡片上显示的名字、封面、清晰度和大小 */
   async function startDownload(target, ch, info = {}, force = false) {
     endIntro();
@@ -1158,6 +1201,12 @@
     if (own === null) return { kind: 'unknown', url: '', name: '', img: v.poster || '', dur: isFinite(v.duration) && v.duration ? clock(v.duration) : '' };
     if (own) {
       const dur = isFinite(v.duration) && v.duration ? clock(v.duration) : '';
+      const browserUrls = site.browserMedia?.(v, own) || [];
+      if (browserUrls.length) return {
+        kind: 'file', own, browser: { key: own.key, urls: browserUrls, duration: v.duration },
+        url: own.url, name: pageTitle(), img: v.poster || pageImg(), dur,
+        ext: 'mp4', alts: [], size: 0, height: shortEdge(v),
+      };
       // 就是这个标签页的帖子（帖子页的主帖、看视频页）：用后台记着的那一条（面板那一行跟着显示进度，读过的清晰度也不用再读）
       if (item && item.src === 'page' && noHash(item.url) === noHash(own.url)) return { kind: 'page', item, own, url: own.url, name: item.named ? item.name : pageTitle(), img: v.poster || item.img || pageImg(), dur: item.dur || dur };
       const main = noHash(own.url) === noHash(location.href);
@@ -1339,7 +1388,7 @@
         mm.probeErr = e;
         if (menu === mm) renderMenu(mm);
       });
-    } else if (m.kind === 'file') {
+    } else if (m.kind === 'file' && !m.browser) {
       const need = [...(m.alts.length > 1 ? m.alts : []), ...(!m.size ? [{ uri: m.url, self: true }] : [])];
       Promise.all(need.map(a => send({ t: 'head', url: a.uri }).then(n => { if (a.self) m.size = n; else a.size = n; }).catch(() => {}))).then(() => { if (need.length && menu === mm) renderMenu(mm); });
     }
@@ -1414,6 +1463,12 @@
           kids.push(h('div', { class: 'cx-note', data: { tone: k ? k.tone : 'warn' }, style: 'margin:2px 4px 6px' }, icon(k ? k.ico : 'alert', 16), h('div', { class: 'grow' }, (f && f.message) || mm.probeErr.message, hint ? h('small', { text: hint }) : null)));
         }
         opts = f && ['drm', 'unavailable', 'no_media'].includes(f.code) ? [] : [{ ch: { q: 'best' }, label: tr('仍然交给 Captae'), sub: tr('按最清晰的下载'), size: '' }];
+        if (f && ['need_verify', 'need_login', 'unsupported'].includes(f.code)) {
+          try {
+            const host = new URL(m.url).hostname;
+            if (['douyin.com','kuaishou.com','xiaohongshu.com','tiktok.com','instagram.com','facebook.com','x.com','twitter.com'].some(d => host === d || host.endsWith('.'+d))) opts.unshift({ tracecut: true, label: 'TraceCut', size: '' });
+          } catch { /* No recognized work URL */ }
+        }
       } else {
         opts = menuOptions(m, mm.probe);
         opts.push(...subOptions(mm.probe, false));
@@ -1729,6 +1784,11 @@
       }
       closeMenu(byKey);
       if (!o) return;
+      if (o.tracecut) {
+        const pending = noteCard('TraceCut', tr('正在下载'), { ms: 310000 });
+        send({ t: 'tracecut-download', url: m.url }).then(() => { dockOut(pending); noteCard('TraceCut', tr('下载好了'), { tone: 'ok' }); }, e => { dockOut(pending); problem(e); });
+        return;
+      }
       if (o.open) { window.open(o.open, '_blank', 'noopener'); return; }
       if (o.ai) { aiFor(mm.v, mm.probe); return; }
       if (o.track) { startSubs(m, o.track, !!o.translate); return; }
@@ -1738,6 +1798,7 @@
         return;
       }
       if (o.ch.q && o.ch.q !== 'audio') send({ t: 'settings', patch: { qpref: o.ch.q } }).catch(() => {});
+      if (m.browser && o.ch.q !== 'audio') { startBrowserDownload(mm.v, m, !!mm.o.got); return; }
       const info = { post: m.own ? m.url : '', name: m.name || (m.own ? tr('这条帖子的视频') : ''), img: m.img, label: o.choose ? '' : o.ch.q === 'audio' ? tr('只要声音 · MP3') : [o.label, o.fmt].filter(Boolean).join(' '), size: o.size };
       const target = m.item ? { itemId: m.item.id } : { url: o.ch.uri || m.url };
       // 菜单上已经说了「下载过了」，用户还是选了一档：就是要再下一次
@@ -2465,7 +2526,20 @@ svg { display: block; flex: none; }
   }
   async function putParts(session, parts) {
     for (const p of parts) {
-      if (p.text != null) {
+      if (p.blob) {
+        for (let offset = 0; offset < p.blob.size; offset += 3 * 1024 * 1024) {
+          p.signal?.throwIfAborted();
+          const slice = p.blob.slice(offset, offset + 3 * 1024 * 1024);
+          const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1]);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(slice);
+          });
+          await send({ t: 'web-put', session, path: p.path, b64: data, append: offset > 0 });
+        }
+        p.signal?.throwIfAborted();
+      } else if (p.text != null) {
         // 一个汉字在 UTF-8 里 3 个字节，宿主一条最多 8 MB；不在代理对中间切开，每块再去掉孤立的代理项
         const cs = chunks(p.text, 1e6);
         for (let i = 0; i < cs.length; i++) await send({ t: 'web-put', session, path: p.path, text: cs[i].toWellFormed(), append: i > 0 });

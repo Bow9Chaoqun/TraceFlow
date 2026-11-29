@@ -20,7 +20,7 @@ use crate::{Event, Paths};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -105,6 +105,8 @@ pub struct WebMeta {
     pub name: String,
     /// 复刻整站录了几页
     pub pages: u32,
+    /// 浏览器播放器里的时长，视频入库时和文件再比一次。
+    pub duration: Option<f64>,
 }
 
 /// 文件夹里所有文件加起来多大
@@ -384,7 +386,11 @@ impl Core {
             let (core, s, kind, meta) = (self.clone(), session.to_string(), kind.to_string(), meta.clone());
             tokio::spawn(async move {
                 let s2 = s.clone();
-                let r = tokio::task::spawn_blocking(move || core.import_web(&s2, &kind, &meta)).await.map_err(|e| e.to_string()).and_then(|r| r.map_err(|e| e.to_string()));
+                let r = if kind == "video" {
+                    core.import_browser_video(&s2, &meta).await.map_err(|e| e.to_string())
+                } else {
+                    tokio::task::spawn_blocking(move || core.import_web(&s2, &kind, &meta)).await.map_err(|e| e.to_string()).and_then(|r| r.map_err(|e| e.to_string()))
+                };
                 if let Err(e) = &r {
                     tracing::warn!("网页、整站没放进素材库（{s}）：{e}");
                 }
@@ -407,6 +413,74 @@ impl Core {
                 return Ok(WebImport::Pending);
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    /// 已通过浏览器当前会话读出的 TikTok MP4；复用分块传输，但不再请求作品页。
+    async fn import_browser_video(&self, session: &str, meta: &WebMeta) -> Result<i64> {
+        let url = url::Url::parse(&meta.url)?;
+        let host = url.host_str().unwrap_or_default();
+        let segments: Vec<_> = url.path_segments().into_iter().flatten().collect();
+        if url.scheme() != "https" || !(host == "tiktok.com" || host.ends_with(".tiktok.com"))
+            || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
+            || segments.len() != 3 || !segments[0].starts_with('@') || segments[1] != "video"
+            || segments[2].is_empty() || !segments[2].bytes().all(|b| b.is_ascii_digit()) {
+            bail!("invalid TikTok source");
+        }
+        let dir = session_dir(&self.paths, session)?;
+        if let Some(id) = done_id(&dir) { return Ok(id); }
+        let busy = marker(&dir, "importing");
+        if dir.is_dir() { std::fs::rename(&dir, &busy)?; }
+        if !busy.is_dir() { bail!("no such session"); }
+        let src = busy.join("video.mp4");
+        let result = async {
+            let stat = std::fs::symlink_metadata(&src)?;
+            if !stat.is_file() || stat.len() < 12 || stat.len() > 256 * 1024 * 1024 { bail!("invalid video file"); }
+            let mut header = [0u8; 12];
+            std::fs::File::open(&src)?.read_exact(&mut header)?;
+            if &header[4..8] != b"ftyp" { bail!("browser response is not MP4"); }
+            let tools = self.toolbox();
+            let probe = crate::ffmpeg::probe(&tools, &src).await?;
+            if probe.kind != "video" || probe.vcodec.is_none() || probe.duration.is_none() {
+                bail!("browser response is not a video");
+            }
+            if let (Some(expected), Some(actual)) = (meta.duration, probe.duration) {
+                if expected.is_finite() && expected > 0.0 && (expected - actual).abs() > 1.5_f64.max(expected.max(actual) * 0.03) {
+                    bail!("browser video duration mismatch");
+                }
+            }
+            let settings = self.settings();
+            let out = if settings.save_dir.trim().is_empty() { self.paths.movies.clone() } else { PathBuf::from(&settings.save_dir) };
+            std::fs::create_dir_all(&out)?;
+            std::fs::create_dir_all(&self.paths.thumbs)?;
+            let title = if meta.title.trim().is_empty() { segments[2].to_string() } else { meta.title.trim().to_string() };
+            let path = unique_path(out.join(format!("{}.mp4", safe_name(&title))));
+            let thumb_path = self.paths.thumbs.join(format!("browser-{}-{}.jpg", segments[2], crate::util::now_ms()));
+            let thumb = crate::ffmpeg::thumbnail(&tools, &src, "video", probe.duration, &thumb_path).await.ok().map(|_| thumb_path);
+            move_file(&src, &path)?;
+            let added = self.lib.add(&NewAsset {
+                kind: "video".into(), title, description: meta.desc.chars().take(4000).collect(),
+                source_url: meta.url.clone(), page_url: meta.url.clone(), site: "TikTok".into(),
+                path: path.clone(), format: "MP4".into(), width: probe.width, height: probe.height,
+                duration: probe.duration, size: stat.len(), thumb: thumb.clone(), ..Default::default()
+            });
+            if added.is_err() {
+                let _ = move_file(&path, &src);
+                if let Some(t) = thumb { let _ = std::fs::remove_file(t); }
+            }
+            added
+        }.await;
+        match result {
+            Ok(id) => {
+                std::fs::write(marker(&dir, "done"), id.to_string())?;
+                let _ = std::fs::remove_dir_all(&busy);
+                self.emit(Event::Library);
+                Ok(id)
+            }
+            Err(e) => {
+                if busy.is_dir() && !dir.exists() { let _ = std::fs::rename(&busy, &dir); }
+                Err(e)
+            }
         }
     }
 
@@ -504,6 +578,47 @@ fn done_id(dir: &Path) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn browser_video_is_verified_and_imported_once() {
+        use crate::tools::testkit;
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(d.path());
+        let core = Core::open(crate::Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        let bin = d.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let probe = r#"{"streams":[{"codec_type":"video","codec_name":"h264","width":576,"height":1024},{"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"19.3","size":"24"}}"#;
+        testkit::fake(&bin, "ffprobe", &format!("echo '{probe}'"), &format!("Write-Output '{probe}'"));
+        let ff = testkit::fake(&bin, "ffmpeg", "exit 1", "exit 1");
+        core.patch_settings(&serde_json::json!({"ffmpegPath": ff.display().to_string(), "autoUpdate": false})).unwrap();
+        let session = "tiktok-browser-video-12345";
+        let media = b"\0\0\0\x18ftypisom test video";
+        put(&paths, session, "video.mp4", media, false).unwrap();
+        let meta = WebMeta { title: "测试作品".into(), url: "https://www.tiktok.com/@lina111i/video/7712823127293709590".into(), duration: Some(19.0), ..Default::default() };
+        let id = core.import_browser_video(session, &meta).await.unwrap();
+        let a = core.lib.get(id).unwrap().unwrap();
+        assert_eq!((a.kind.as_str(), a.src.as_str(), a.width, a.height), ("video", "TikTok", Some(576), Some(1024)));
+        assert_eq!(a.url, meta.url);
+        assert!(a.path.starts_with(&paths.movies));
+        assert_eq!(std::fs::read(&a.path).unwrap(), media);
+        assert_eq!(core.import_browser_video(session, &meta).await.unwrap(), id);
+        assert_eq!(core.lib.query(&crate::library::Query::default()).unwrap().1, 1);
+
+        let second = "tiktok-browser-video-67890";
+        put(&paths, second, "video.mp4", media, false).unwrap();
+        let mismatch = WebMeta { duration: Some(90.0), ..meta.clone() };
+        assert!(core.import_browser_video(second, &mismatch).await.is_err());
+        assert!(incoming(&paths).join(second).join("video.mp4").is_file());
+        put(&paths, second, "video.mp4", b"<html>captcha</html>", false).unwrap();
+        assert!(core.import_browser_video(second, &mismatch).await.unwrap_err().to_string().contains("not MP4"));
+        assert_eq!(core.lib.query(&crate::library::Query::default()).unwrap().1, 1);
+
+        let wrong_origin = WebMeta { url: "https://tiktok.com.attacker.example/@x/video/123".into(), ..meta };
+        assert!(core.import_browser_video(second, &wrong_origin).await.is_err());
+        testkit::fake(&bin, "ffprobe", "echo '{\"streams\":[],\"format\":{}}'", "Write-Output '{\"streams\":[],\"format\":{}}'");
+        assert!(core.import_browser_video(second, &mismatch).await.is_err());
+        assert!(incoming(&paths).join(second).join("video.mp4").is_file());
+    }
 
     #[test]
     fn rejects_bad_paths() {
