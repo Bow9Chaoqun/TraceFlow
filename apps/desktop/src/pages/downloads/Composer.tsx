@@ -28,6 +28,8 @@ import { shortcut } from "@/lib/os";
 import { go } from "@/lib/route";
 import { getState, useApp } from "@/lib/store";
 import { stepLabel } from "@/pages/agent/model";
+import { HomeReach } from "./HomeReach";
+import "./home-reach.css";
 import { Icon, IconSwap, SiteIcon } from "@/parts";
 import { openDialog } from "@/shell/actions";
 import { fmtLabel, MAIN_FMTS, MORE_FMTS, type FmtChoice } from "./model";
@@ -36,6 +38,8 @@ import { fmtLabel, MAIN_FMTS, MORE_FMTS, type FmtChoice } from "./model";
 export const AT = /(^|\s)@\S*$/;
 
 export type ComposerProps = {
+  research: boolean;
+  onResearchChange: (value: boolean) => void;
   value: string;
   onChange: (v: string) => void;
   fmt: FmtChoice;
@@ -49,7 +53,7 @@ export type ComposerProps = {
   autoFocus?: boolean;
 };
 
-export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, busy, onSubmit, onPaste, inputRef, autoFocus }: ComposerProps) {
+export function Composer({ research, onResearchChange: setResearch, value, onChange, fmt, onFmt, preset, onPreset, busy, onSubmit, onPaste, inputRef, autoFocus }: ComposerProps) {
   const presets = useApp((s) => s.presets);
   const [atOpen, setAtOpen] = useState(false);
   const latest = useRef(value);
@@ -85,6 +89,11 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, busy, 
 
   return (
     <div className="cp-composer">
+      <div className="cp-compose-modes" role="group" aria-label={t("输入模式")}>
+        <Button type="button" variant="ghost" size="sm" aria-pressed={!research} onClick={()=>{setResearch(false);focusInput();}}>{t("下载")}</Button>
+        <Button type="button" variant="ghost" size="sm" aria-pressed={research} onClick={()=>{setAtOpen(false);setResearch(true);focusInput();}}>{t("联网采集")}</Button>
+      </div>
+      {research ? <HomeReach value={value} onChange={onChange} inputRef={inputRef}/> : <>
       <input
         ref={inputRef}
         value={value}
@@ -168,6 +177,7 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, busy, 
           </button>
         </div>
       </div>
+      </>}
     </div>
   );
 }

@@ -217,3 +217,7 @@ Select 1–10 available images or videos in the Library, then use **Asset tools 
 This uses your existing [Iterlay](https://github.com/Davied-H/iterlay) (MIT) authenticated local API and saved model configuration, without bundling its code or reading model credentials. The default connection uses Iterlay’s user data folder; browser development mode requires selecting the workspace’s `user-data` folder containing `local-api.json` (never share that file). Iterlay must be running. Sending supports PNG/JPEG/WebP/GIF/MP4/MOV/WebM, up to 20 MiB per file. Oversized files are reported without automatic compression.
 
 Image and video generation require a manual submission each time, may incur model charges and are never automatically retried. Videos default to 5 seconds from text only, without unrelated board references. The latest task ID is saved for manual progress checks; closing TraceFlow does not cancel Iterlay or remote tasks.
+
+### Internet research on the home screen
+
+Switch the home screen composer between **Download / Internet research**. Keywords search the selected platform; HTTP(S) web links are detected and read automatically. Comments and subtitle actions are also available. Results appear above the input and can be collapsed, expanded, opened at the source or sent to the existing download queue. Download formats, presets and shortcuts are unchanged. Channel status and configuration remain accessible on the AI assistant page.

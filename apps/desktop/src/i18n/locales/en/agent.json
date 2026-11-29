@@ -320,5 +320,16 @@
   "生成失败": "Generation failed",
   "正在生成，请稍后查询进度。": "Generating. Check progress again later.",
   "选择文件夹": "Choose folder",
-  "类型": "Type"
+  "类型": "Type",
+  "搜索": "Search",
+  "字幕": "Subtitles",
+  "没有打开网页": "Couldn't open the page",
+  "刷新状态": "Refresh status",
+  "正在检查…": "Checking…",
+  "网页链接": "Web link",
+  "搜索关键词": "Search keywords",
+  "字幕语言": "Subtitle language",
+  "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Not verified means the channel check has not been completed; not enabled means the platform needs setup first.",
+  "正在读取…": "Loading…",
+  "没有开始下载": "Couldn't start the download"
 }

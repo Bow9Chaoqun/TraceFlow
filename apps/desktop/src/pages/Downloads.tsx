@@ -79,6 +79,7 @@ export function Downloads() {
   const colRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [research, setResearch] = useState(false);
   const busyRef = useRef(false);
 
   const all = useMemo(() => Object.values(jobs), [jobs]);
@@ -229,6 +230,8 @@ export function Downloads() {
 
   const composer = (
     <Composer
+      research={research}
+      onResearchChange={setResearch}
       value={url}
       onChange={setUrl}
       fmt={fmt}
@@ -304,11 +307,11 @@ export function Downloads() {
   if (mode === "empty")
     return (
       <motion.main key="empty" ref={mainRef} className="cp-main solo" initial={fadeIn} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: EASE }}>
-        <div className="cp-empty" data-tauri-drag-region>
+        <div className={`cp-empty${research ? " cp-empty-research" : ""}`} data-tauri-drag-region>
           <div className="cp-empty-in">
             <CaptaeLogo size={44} />
-            <h2>{t("粘贴链接，开始下载")}</h2>
-            <p>{t("YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行")}</p>
+            <h2>{research ? t("搜索内容，发现素材") : t("粘贴链接，开始下载")}</h2>
+            <p>{research ? t("输入关键词搜索，或粘贴网址读取") : t("YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行")}</p>
             <div className="cp-empty-clip">{clipCard}</div>
             {composer}
             <div className="cp-tries" aria-label={t("试试这些链接")}>
@@ -327,7 +330,7 @@ export function Downloads() {
                 </button>
               ))}
             </div>
-            <div className="foot">{t("装好浏览器插件以后，也可以在网页上直接点视频的「下载」")}</div>
+            <div className="foot">{research ? t("关键词按所选平台搜索，网址自动识别读取。") : t("装好浏览器插件以后，也可以在网页上直接点视频的「下载」")}</div>
           </div>
         </div>
         {cancelDialog}
@@ -369,7 +372,7 @@ export function Downloads() {
   return (
     <motion.main key="list" ref={mainRef} className={`cp-main${wide && selected ? "" : " solo"}`} initial={fadeIn} animate={{ opacity: 1 }} transition={{ duration: 0.2, ease: EASE }}>
       <div className="cp-listwrap">
-        <div className="cp-col" ref={colRef}>
+        <div className="cp-col" ref={colRef} style={{paddingBottom:research?300:180}}>
           <Topbar
             title={t("下载§侧栏、顶栏里的页面名（Downloads）")}
             sub={sub}

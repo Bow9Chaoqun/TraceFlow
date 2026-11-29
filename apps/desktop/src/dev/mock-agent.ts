@@ -305,11 +305,11 @@ export const agentHandlers: Record<string, MockHandler> = {
   iterlay_import: () => ({added:[200],failed:[]}),
   iterlay_generate: async ({query}) => { await sleep(200); return (query as {kind:string}).kind === "image" ? {generationId:"mock-image-1"} : {videoGenerationId:"mock-video-1"}; },
   iterlay_task: () => ({status:"succeeded"}),
-  internet_status: () => ({ installed: qs.get("reach") !== "missing", version: "1.6.1", channels: [{ name: "github", description: "GitHub", actions: [ { name: "search", params: [{ name: "query", type: "str", required: true }, {name: "limit", type: "int"}] }, { name: "read", params: [{name: "target", type: "str", required: true}] } ] }], health: [{ channel: "github", status: "unverified" }] }),
-  internet_query: async () => {
+  internet_status: () => ({ installed: qs.get("reach") !== "missing", version: "1.6.1", channels: [...["youtube","bilibili"].map(name=>({name,description:name,actions:[{name:"search",params:[{name:"query",type:"str",required:true},{name:"limit",type:"int"}]},...['read','comments','subtitle'].map(name=>({name,params:[{name:"target",type:"str",required:true}]}))]})), { name: "github", description: "GitHub", actions: [ { name: "search", params: [{ name: "query", type: "str", required: true }, {name: "limit", type: "int"}] }, { name: "read", params: [{name: "target", type: "str", required: true}] } ] }], health: [{ channel: "github", status: "unverified" }] }),
+  internet_query: async ({query}) => {
     await sleep(250);
     if (qs.get("reach") === "login") return { ok: false, error: {code: "NEED_LOGIN", message: "Sign in on the official page."}, items: [] };
-    return { ok: true, items: [{title: "Agent-Reach · Internet research", url: "https://github.com/Panniantong/Agent-Reach", author: "Panniantong", text: "Read-only search, posts, comments and subtitles. <script>text remains text</script>"}, { title: "Video result", url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", text: "A public video link can be sent to the existing download queue." }] };
+    return { ok: true, items: [{title: `Agent-Reach · ${(query as {params?:{query?:string;target?:string}}).params?.query || (query as {params?:{target?:string}}).params?.target || "Internet research"}`, url: "https://github.com/Panniantong/Agent-Reach", author: "Panniantong", text: "Read-only search, posts, comments and subtitles. <script>text remains text</script>"}, { title: "Video result", url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", text: "A public video link can be sent to the existing download queue." }] };
   },
   agent_info: (_a, ctx) => {
     startLive(ctx);

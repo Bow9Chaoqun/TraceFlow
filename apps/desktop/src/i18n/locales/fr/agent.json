@@ -323,5 +323,16 @@
   "生成失败": "Échec de la génération",
   "正在生成，请稍后查询进度。": "Génération en cours. Vérifiez la progression plus tard.",
   "选择文件夹": "Choisir un dossier",
-  "类型": "Type"
+  "类型": "Type",
+  "搜索": "Rechercher",
+  "字幕": "Sous-titres",
+  "没有打开网页": "Impossible d’ouvrir la page",
+  "刷新状态": "Actualiser l’état",
+  "正在检查…": "Vérification…",
+  "网页链接": "Lien Web",
+  "搜索关键词": "Mots-clés de recherche",
+  "字幕语言": "Langue des sous-titres",
+  "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Non vérifié signifie que le contrôle reste à faire ; non activé signifie que la plateforme doit être configurée.",
+  "正在读取…": "Chargement…",
+  "没有开始下载": "Impossible de démarrer le téléchargement"
 }

@@ -23,6 +23,7 @@ export function Agent() {
   const info = useAgentInfo();
   const route = useRoute();
   const [iterlayAssets] = useState(() => (route.params.get("assets") || "").split(",").map(Number).filter(n => Number.isSafeInteger(n) && n > 0).slice(0,10));
+  const reachRef = useRef<HTMLDivElement>(null);
   const iterlayRef = useRef<HTMLDivElement>(null);
   const presetsRef = useRef<HTMLElement>(null);
   const line = mcpLine(on, clients);
@@ -30,9 +31,9 @@ export function Agent() {
   // ?tab=presets：滚到预设。刚切到这一页时直接到位（切页不动画），已经在这一页时平滑滚过去（减少动效时也直接到位）
   const mountedAt = useRef(Date.now());
   useEffect(() => {
-    if (route.page !== "agent" || !["presets", "iterlay"].includes(route.params.get("tab") || "")) return;
+    if (route.page !== "agent" || !["presets", "iterlay", "reach"].includes(route.params.get("tab") || "")) return;
     const smooth = Date.now() - mountedAt.current > 400 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const target = route.params.get("tab") === "iterlay" ? iterlayRef : presetsRef;
+    const target = route.params.get("tab") === "iterlay" ? iterlayRef : route.params.get("tab") === "reach" ? reachRef : presetsRef;
     requestAnimationFrame(() => target.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }));
     clearParams();
   }, [route]);
@@ -57,7 +58,7 @@ export function Agent() {
             <div className="cp-page-main">
               <Access on={on} clients={clients} />
               <Connect info={info} />
-              <Reach />
+              <div ref={reachRef}><Reach /></div>
               <div ref={iterlayRef}><Iterlay initialAssetIds={iterlayAssets} /></div>
               <Calls info={info} />
               <Tools />

@@ -320,5 +320,16 @@
   "生成失败": "Erstellung fehlgeschlagen",
   "正在生成，请稍后查询进度。": "Wird erstellt. Prüfe den Fortschritt später erneut.",
   "选择文件夹": "Ordner auswählen",
-  "类型": "Typ"
+  "类型": "Typ",
+  "搜索": "Suchen",
+  "字幕": "Untertitel",
+  "没有打开网页": "Seite konnte nicht geöffnet werden",
+  "刷新状态": "Status aktualisieren",
+  "正在检查…": "Wird geprüft…",
+  "网页链接": "Weblink",
+  "搜索关键词": "Suchbegriffe",
+  "字幕语言": "Untertitelsprache",
+  "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Nicht geprüft bedeutet, dass die Kanalprüfung aussteht; nicht aktiviert bedeutet, dass die Plattform eingerichtet werden muss.",
+  "正在读取…": "Wird geladen…",
+  "没有开始下载": "Download konnte nicht gestartet werden"
 }
