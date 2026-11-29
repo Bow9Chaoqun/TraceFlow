@@ -434,7 +434,8 @@
     const stop = () => { cancelled = true; ac.abort(); dockOut(el); };
     const status = h('span', { text: tr('正在下载') });
     try {
-      if (!force) {
+      const desktop = await send({ t: 'state' }).then(state => state.conn === 'ok').catch(() => false);
+      if (desktop && !force) {
         const dup = await send({ t: 'check', url: m.url }).catch(() => null);
         if (dup?.found) return dupCard(dup, m, () => startBrowserDownload(v, m, true));
       }
@@ -451,6 +452,17 @@
       const blob = await site.fetchBrowserVideo(urls, { signal: ac.signal });
       // 切换作品后不要把旧播放器的文件冠上新作品的标题。
       if (ownerOf(v)?.key !== own.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
+      if (cancelled) return;
+      if (!desktop) {
+        const filename = (m.name || own.key).replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').slice(0, 120) + '.mp4';
+        saveFile(blob, filename);
+        el._busy = false;
+        el.replaceChildren(
+          topBar(tr('下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
+          note('ok', 'done', tr('「{file}」在浏览器的下载文件夹里。', { file: filename })));
+        autoClose(el, 8000);
+        return;
+      }
       status.textContent = tr('正在放进素材库…');
       const result = await toCaptae('video', { title: m.name, name: m.name, url: m.url, duration: m.browser.duration },
         [{ path: 'video.mp4', blob, signal: ac.signal }]);
