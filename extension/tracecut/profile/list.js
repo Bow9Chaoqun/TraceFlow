@@ -96,7 +96,7 @@ async function load(scroll) {
   } catch (error) {
     $('status').textContent = '读取失败：' + (error.message.includes('error page') ? 'Edge 无法打开该主页，请检查网络连接' : error.message);
   } finally {
-    document.title = key.split('/')[1] + ' · ' + entries.size + ' 条作品 · 溯刻';
+    document.title = key.split('/')[1] + ' · ' + entries.size + ' 条作品 · 溯光';
     $('more').disabled = false;
     syncSelection();
   }
@@ -144,7 +144,7 @@ async function download(row) {
   const {item} = row;
   if (FBIGParser.usesLocalMedia(platform)) {
     const result = await chrome.runtime.sendMessage({type:'DOWNLOAD_LOCAL_WORK',url:item.url,skip:[...row.sent]});
-    if (result?.ok && !Array.isArray(result.downloads)) throw new Error('请在扩展管理页重新加载溯刻后再查看下载状态');
+    if (result?.ok && !Array.isArray(result.downloads)) throw new Error('请在扩展管理页重新加载溯光后再查看下载状态');
     for (const file of result?.downloads || []) await trackDownload(row,file.index,file.id);
     if (!result?.ok) throw new Error(result?.label || '下载失败');
     return;

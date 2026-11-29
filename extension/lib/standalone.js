@@ -1,0 +1,31 @@
+// Browser-only downloads never query the native host. Merging/extraction is an explicit fallback.
+export function createStandaloneDownloads({ getTab, getTabInfo, browserDownload, workDownload, nativeDownload, detectPlatform }) {
+  const supported = new Set(['douyin','kuaishou','xiaohongshu','tiktok','instagram','facebook','x']);
+  function checked(raw) {
+    const url = new URL(raw);
+    if (!['https:','http:'].includes(url.protocol) || url.username || url.password) throw new Error('不支持的下载地址');
+    return url;
+  }
+  async function link(raw, tabId) {
+    const url = checked(raw);
+    if (supported.has(detectPlatform(url.href))) {
+      const result = await workDownload(url.href, tabId);
+      return {mode:'browser',complete:true,...result};
+    }
+    if (/\.(mp4|webm|mov|m4a|mp3|ogg|wav|jpe?g|png|webp|gif|avif)$/i.test(url.pathname)) {
+      return {mode:'browser',downloadId:await browserDownload({url:url.href,conflictAction:'uniquify'})};
+    }
+    return {mode:'native',job:await nativeDownload(tabId,url.href)};
+  }
+  async function item(id, tabId) {
+    const [state, tab] = await Promise.all([getTab(tabId),getTabInfo(tabId)]);
+    if (state.url && state.url !== tab.url) throw new Error('网页已切换，请刷新媒体列表');
+    const media = state.items.find(item => item.id === id);
+    if (!media) throw new Error('媒体已失效，请刷新媒体列表');
+    checked(media.url);
+    if (media.src === 'page') return link(media.url,tabId);
+    if (media.hls) return {mode:'native',job:await nativeDownload(tabId,media.url)};
+    return {mode:'browser',downloadId:await browserDownload({url:media.url,conflictAction:'uniquify'})};
+  }
+  return {link,item};
+}

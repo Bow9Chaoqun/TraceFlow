@@ -339,7 +339,7 @@ export function Popup() {
 
   return (
     <Shell conn={st.conn} onGear={() => open({ page: "extension" })} onOpen={() => open({})}>
-      {st.conn !== "ok" ? (
+      {st.conn !== "ok" && st.conn !== "off" ? (
         <>
           {/^https?:/.test(st.page.url || "") && <PageCard title={title} sub={host_} canClone={false} />}
           <Offline conn={st.conn} reason={st.reason} waking={waking} onWake={wake} onRetry={() => load().catch(() => undefined)} />
@@ -516,7 +516,7 @@ function Shell({ conn, onGear, onOpen, loading, children }: { conn: Conn | null;
     <div className="xp" data-conn={conn ?? undefined}>
       <header className="xp-head">
         <CaptaeLogo size={20} />
-        <b>Captae</b>
+        <b>TraceFlow</b>
         <span className="st">
           {loading ? <Spinner size={12} label={t("正在连接 Captae")} /> : conn && <span className="cp-live" data-off={conn !== "ok" || undefined} data-tone={conn === "ok" ? undefined : "warn"} />}
           {label}

@@ -1,11 +1,11 @@
-# Captae
+# 溯光 TraceFlow
 
-> **修改版说明：** 本仓库基于 v0.3.0，移植 TraceCut 2.0.3 工作台与七平台解析/采集/批量下载，增加 TikTok 浏览器会话入库、修正普通 403 验证误报并更换图标。修改范围、限制和构建说明见 [FORK_CHANGES.md](FORK_CHANGES.md)。应用自动更新改为手动更新。
+> **修改版说明：** 本仓库基于 Captae v0.3.0，移植 TraceCut 2.0.3 工作台与七平台解析/采集/批量下载，增加 TikTok 浏览器会话入库、修正普通 403 验证误报并更换图标。修改范围、限制和构建说明见 [FORK_CHANGES.md](FORK_CHANGES.md)。应用更新通过本仓库的 GitHub Release 签名发布，支持应用内检查更新。
 
 
 简体中文 | [English](README.en.md)
 
-macOS、Windows、Linux 上的本地媒体下载和管理工具。粘贴一个链接，或者在浏览器里点视频旁边的「下载」，Captae 挑好清晰度、下载、存成好用的文件，放进能搜字幕的素材库；
+溯光 TraceFlow：独立浏览器媒体采集工作台与本地素材管理应用。当前修改版发布 Apple Silicon macOS 安装包。原项目还支持 Windows、Linux。粘贴一个链接，或者在浏览器里点视频旁边的「下载」，Captae 挑好清晰度、下载、存成好用的文件，放进能搜字幕的素材库；
 Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转文字。所有文件、素材和登录状态都只在你自己的电脑上。开源，AGPL-3.0 许可。
 
 ![下载页](screenshots/downloads.png)

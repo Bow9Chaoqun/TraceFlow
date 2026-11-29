@@ -678,3 +678,9 @@ input {
     background: var(--scrollbar-track);
   }
 }
+
+/* A popup stays compact; the same workspace can also be opened as a tab. */
+.lookup-bar { flex-wrap: wrap; }
+#url-input { flex-basis: 100%; }
+#browser-media { max-height: 160px; }
+.workspace-body > .pane + .pane { margin-top: 16px; }

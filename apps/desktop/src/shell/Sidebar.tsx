@@ -104,7 +104,7 @@ export function Sidebar({ onToggle }: { onToggle: () => void }) {
         <div className="cp-brand">
           <button className="cp-brand-home" onClick={() => go("downloads")} aria-label={t("Captae，回到下载")}>
             <CaptaeLogo size={22} />
-            Captae
+            TraceFlow
           </button>
           <span className="end">
             <IconButton icon={Search01Icon} label={t("搜索素材 {key}", { key: shortcut("K") })} size="sm" onClick={() => go("library", { search: true })} />

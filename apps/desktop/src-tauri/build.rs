@@ -20,6 +20,7 @@ fn infoplist_strings() {
     for (lang, lproj) in LANGS {
         let cat = if *lang == "zh-CN" { serde_json::Value::Null } else { catalog(lang) };
         let mut out = String::from("/* 编译时由 apps/desktop/src-tauri/build.rs 按词表生成，不要手改 */\n");
+        out.push_str("\"CFBundleDisplayName\" = \"溯光 TraceFlow\";\n\"CFBundleName\" = \"TraceFlow\";\n");
         for (key, src) in KEYS {
             let text = cat[*src]
                 .as_str()

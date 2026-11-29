@@ -504,7 +504,7 @@ function AboutCaptae({ s }: { s: Settings }) {
       <div className="cp-group">
         <div className="cp-set-row">
           <div>
-            <b>Captae {st.current}</b>
+            <b>TraceFlow {st.current}</b>
             <small>{sub}</small>
             {st.state === "downloading" && (
               <div className="cp-tprog">

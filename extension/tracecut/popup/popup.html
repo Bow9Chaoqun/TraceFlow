@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
-  <title>Captae · TraceCut 工作台</title>
+  <title>溯光 TraceFlow</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -13,8 +13,8 @@
       <div class="brand">
         <img src="../icons/icon-48.png" alt="" width="24" height="24" class="brand-mark">
         <div class="brand-text">
-          <span class="brand-name">溯刻</span>
-          <span class="brand-en">TraceCut</span>
+          <span class="brand-name">溯光</span>
+          <span class="brand-en">TraceFlow</span>
         </div>
       </div>
 
@@ -57,6 +57,12 @@
     </nav>
 
     <main class="workspace-body">
+      <section class="pane" aria-labelledby="browser-media-heading">
+        <div class="sublist-header"><span id="browser-media-heading" class="sublist-title">本页媒体 · 独立下载</span><button type="button" id="media-refresh" class="ghost-action">刷新</button></div>
+        <ul id="browser-media" class="log-list scroller"></ul>
+        <p id="browser-media-status" class="notice hidden" role="status"></p>
+        <button type="button" id="desktop-tools" class="ghost-action">本地素材库与 AI 工具</button>
+      </section>
       <section id="pane-lookup" role="tabpanel" aria-labelledby="tab-lookup" class="pane">
         <form id="lookup-form" class="lookup-bar" novalidate>
           <input
@@ -67,6 +73,7 @@
             autocomplete="off"
           >
           <button type="button" id="local-download-btn" class="solid-btn hidden">下载作品</button>
+          <button type="button" id="download-any-btn" class="solid-btn">下载链接</button>
           <button type="submit" id="lookup-btn" class="solid-btn">解析</button>
         </form>
 

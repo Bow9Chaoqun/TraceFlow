@@ -90,7 +90,7 @@ echo "编译时去掉本机路径：${#remaps[@]} 条规则"
 (cd "$ROOT/apps/desktop/src-tauri" && cargo tauri build --config tauri.release.conf.json --bundles app)
 
 DMG_SRC="$ROOT/apps/desktop/src-tauri/dmg"
-app="$ROOT/target/release/bundle/macos/Captae.app"
+app="$ROOT/target/release/bundle/macos/TraceFlow.app"
 [[ -d "$app" ]] || { echo "没找到编译出来的 $app" >&2; exit 1; }
 
 # Tauri 的资源复制会展开 yt-dlp/Python.framework 的符号链接。
@@ -141,9 +141,9 @@ staple() {
 if [[ "$identity" != "-" ]]; then
   "$ROOT/scripts/sign-macos.sh" "$app" "$identity"
   if [[ ${#notary[@]} -gt 0 ]]; then
-    rm -f "$work/Captae.zip"
-    ditto -c -k --keepParent "$app" "$work/Captae.zip"
-    notarize "$work/Captae.zip"
+    rm -f "$work/TraceFlow.zip"
+    ditto -c -k --keepParent "$app" "$work/TraceFlow.zip"
+    notarize "$work/TraceFlow.zip"
     staple "$app"
   fi
 else
@@ -156,7 +156,7 @@ fi
 ver="$(plutil -extract version raw -o - "$ROOT/apps/desktop/src-tauri/tauri.conf.json")"
 arch="$(uname -m)"
 [[ "$arch" == arm64 ]] && arch=aarch64   # 和 Tauri 原来的命名一样：Captae_<版本>_aarch64.dmg
-dmg="$ROOT/target/release/bundle/dmg/Captae_${ver}_${arch}.dmg"
+dmg="$ROOT/target/release/bundle/dmg/TraceFlow_${ver}_${arch}.dmg"
 
 # dmgbuild 装在 target/dmgbuild-venv；requirements.txt 变了（换版本）才重装
 venv="$ROOT/target/dmgbuild-venv"
@@ -171,7 +171,7 @@ fi
 mkdir -p "$(dirname "$dmg")"
 rm -f "$dmg"
 # 卷名 Captae 就是打开 dmg 时窗口的标题
-"$venv/bin/dmgbuild" -s "$DMG_SRC/settings.py" -D app="$app" -D dir="$DMG_SRC" Captae "$dmg"
+"$venv/bin/dmgbuild" -s "$DMG_SRC/settings.py" -D app="$app" -D dir="$DMG_SRC" TraceFlow "$dmg"
 
 # dmg 本身也签名、公证、钉上结果（下载的人打开 dmg 时系统先查它）
 if [[ "$identity" != "-" ]]; then
@@ -188,7 +188,7 @@ fi
 # COPYFILE_DISABLE、--no-mac-metadata：不打进 ._ 文件和扩展属性（签名、公证结果都在 app 里面的普通文件里，不靠扩展属性）。
 # 没有更新签名私钥（别人从源码打包）时跳过这一步，照样能打出 dmg。
 updater_dir="$ROOT/target/release/bundle/updater"
-tgz="$updater_dir/Captae_${ver}_${arch}.app.tar.gz"
+tgz="$updater_dir/TraceFlow_${ver}_${arch}.app.tar.gz"
 if [[ -f "${CAPTAE_UPDATER_KEY:-$ROOT/keys/updater.key}" ]]; then
   if [[ -n "$(find "$app" -type f -links +1 -print -quit)" ]]; then
     echo "Captae.app 里有硬链接，更新插件解不开：" >&2

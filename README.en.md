@@ -1,11 +1,11 @@
-# Captae
+# 溯光 TraceFlow
 
-> **Fork notice:** Based on v0.3.0 with the TraceCut 2.0.3 workspace (seven-platform parsing, collection and batch downloads), TikTok browser-session imports, corrected plain-403 classification and new icons. See [FORK_CHANGES.md](FORK_CHANGES.md) for scope, limitations and build notes. Application updates are manual in this fork.
+> **Fork notice:** Based on v0.3.0 with the TraceCut 2.0.3 workspace (seven-platform parsing, collection and batch downloads), TikTok browser-session imports, corrected plain-403 classification and new icons. See [FORK_CHANGES.md](FORK_CHANGES.md) for scope, limitations and build notes. Application updates use this fork’s signed GitHub Releases.
 
 
 [简体中文](README.md) | English
 
-A local media downloader and manager for macOS, Windows and Linux. Paste a link, or click “Download” next to a video in your browser: Captae picks the quality, downloads it, saves it as a file that's easy to use, and adds it to a library you can search by subtitles.
+TraceFlow is a standalone browser media workspace with an optional local library and processing engine. This fork currently publishes Apple Silicon macOS builds; the original Captae project also supports Windows and Linux. Paste a link, or click “Download” next to a video in your browser: Captae picks the quality, downloads it, saves it as a file that's easy to use, and adds it to a library you can search by subtitles.
 AI assistants such as Claude and Cursor can also have it download, find items and transcribe through MCP. All files, items and sign-ins stay on your own computer. Open source under AGPL-3.0.
 
 ![Downloads](screenshots/downloads.png)

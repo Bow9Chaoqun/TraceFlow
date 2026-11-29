@@ -2,7 +2,7 @@
 // 动效数值都来自课程，注释里的「配方 x」对应 docs/MOTION.md 的小节。
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { IconButton, type IconButtonProps } from "@/components/ui/icon-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
@@ -26,20 +26,11 @@ const MARK = "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 
 
 /** Captae 的 logo：黑色圆角方块 + 白色取景框和圆点 */
 export function CaptaeLogo({ size = 22 }: { size?: number }) {
-  // 页面上可能同时有好几个 logo（侧栏、空页面），渐变的 id 要各不相同；useId 的结果带特殊字符，去掉再用
-  const gid = "cp-logo-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden style={{ flex: "none", display: "block" }}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2e2e30" />
-          <stop offset="1" stopColor="#0e0e0f" />
-        </linearGradient>
-      </defs>
-      <path d="M0 18C0 5.4 5.4 0 18 0h28c12.6 0 18 5.4 18 18v28c0 12.6-5.4 18-18 18H18C5.4 64 0 58.6 0 46Z" fill={`url(#${gid})`} />
-      <g transform="translate(14.6 14.6) scale(1.45)" fill="none" stroke="#fff" strokeWidth="2.35" strokeLinecap="round" strokeLinejoin="round">
-        <path d={MARK} />
-        <circle cx="12" cy="12" r="2.6" />
+    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden style={{flex:"none",display:"block"}}>
+      <rect x="72" y="72" width="880" height="880" rx="202" fill="#101F2B" />
+      <g fill="none" stroke="#54E0C4" strokeWidth="60" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M300 384v-68a36 36 0 0 1 36-36h66M622 280h66a36 36 0 0 1 36 36v68M300 652v56a36 36 0 0 0 36 36h352a36 36 0 0 0 36-36v-56M512 396v232m-104-99 104 104 104-104" />
       </g>
     </svg>
   );

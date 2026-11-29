@@ -1,3 +1,4 @@
+import { createStandaloneDownloads } from './lib/standalone.js';
 import { downloadTraceCutWork } from './tracecut/background/service-worker.js';
 /* Captae 插件后台：
  * 1. 旁听网络请求，记下每个标签页里出现的视频、声音、大图和 M3U8（只看，不拦）
@@ -688,6 +689,14 @@ function addCover(t, image) {
   return true;
 }
 
+const standalone = createStandaloneDownloads({
+  getTab, getTabInfo: id => chrome.tabs.get(id),
+  browserDownload: options => chrome.downloads.download(options),
+  workDownload: downloadTraceCutWork,
+  nativeDownload: (tabId,url) => downloadUrl(tabId,url),
+  detectPlatform: url => globalThis.FBIGParser.detectPlatform(url),
+});
+
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m?.t) return false; // TraceCut messages have a separate listener.
@@ -696,6 +705,12 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
     switch (m.t) {
+      case 'browser-state': {
+        const [state,tab] = await Promise.all([getTab(tabId),chrome.tabs.get(tabId)]);
+        return {items:state.items,page:{url:tab.url,title:tab.title}};
+      }
+      case 'browser-download': return standalone.item(m.itemId,tabId);
+      case 'standalone-download': return standalone.link(m.url,tabId);
       case 'tracecut-download': return downloadTraceCutWork(m.url, tabId);
       case 'tracecut-open': {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

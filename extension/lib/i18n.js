@@ -65,7 +65,8 @@ const gap = (a, b) => !!a && !!b && ((CJK.test(a) && ALNUM.test(b)) || (ALNUM.te
 
 /** 不在代码里写死的原文：有译文用译文，没有原样返回 */
 export function tAny(key, params) {
-  const [tpl, cjk] = lookup(key, params && params.n);
+  const [original, cjk] = lookup(key, params && params.n);
+  const tpl = original.replace(/(^|[^A-Za-z0-9_/])Captae(?![A-Za-z0-9_/])/g, "$1TraceFlow");
   if (!params) return tpl;
   return tpl.replace(/\{(\w+)\}/g, (m, name, off) => {
     if (params[name] === undefined) return m;

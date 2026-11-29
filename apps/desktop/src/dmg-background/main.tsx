@@ -48,7 +48,7 @@ function DmgBackground() {
   return (
     <div className="dmg" style={vars}>
       <header className="dmg-head">
-        <h1>Drag Captae to Applications</h1>
+        <h1>Drag TraceFlow to Applications</h1>
         <p>Download, organize and transcribe, all on your own Mac</p>
       </header>
       <div className="dmg-strip" aria-hidden>

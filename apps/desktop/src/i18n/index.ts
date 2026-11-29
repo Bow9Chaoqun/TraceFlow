@@ -156,7 +156,8 @@ export function t(key: Key, params?: Params): string {
 
 /** 不在代码里写死的原文（站点名、存下来的来源名……）：有译文用译文，没有原样返回 */
 export function tAny(key: string, params?: Params): string {
-  const [tpl, cjk] = lookup(key, params?.n);
+  const [original, cjk] = lookup(key, params?.n);
+  const tpl = original.replace(/(^|[^A-Za-z0-9_/])Captae(?![A-Za-z0-9_/])/g, "$1TraceFlow");
   return params ? fill(tpl, params, cjk) : tpl;
 }
 
@@ -178,7 +179,8 @@ type Rich = Record<string, ReactNode | ((inner: ReactNode) => ReactNode)>;
 /** 句子里嵌元素：tx("点<b>继续</b>接着下", { b: (s) => <b>{s}</b> })、tx("{icon}已复制", { icon: <Icon /> })。
  *  标签名和占位符名都是英文字母；标签里还能有占位符，标签不能套标签 */
 export function tx(key: Key, params: Rich): ReactNode {
-  const [tpl, cjk] = lookup(key, params.n);
+  const [original, cjk] = lookup(key, params.n);
+  const tpl = original.replace(/(^|[^A-Za-z0-9_/])Captae(?![A-Za-z0-9_/])/g, "$1TraceFlow");
   return createElement(Fragment, null, ...rich(tpl, params, cjk));
 }
 

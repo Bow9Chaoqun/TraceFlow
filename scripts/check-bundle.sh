@@ -314,7 +314,7 @@ section "8. 安装包窗口（在访达里打开 dmg 时看到的）"
 DMG_SRC="$ROOT/apps/desktop/src-tauri/dmg"
 lay() { plutil -extract "$1" raw -o - "$DMG_SRC/layout.json" 2>/dev/null; }
 vol="$(diskutil info -plist "$MNT" 2>/dev/null | plutil -extract VolumeName raw -o - - 2>/dev/null)"
-if [[ "$vol" == Captae ]]; then pass "卷名 Captae（窗口标题）"; else fail "卷名是「${vol}」，应该是 Captae"; fi
+if [[ "$vol" == TraceFlow ]]; then pass "卷名 TraceFlow（窗口标题）"; else fail "卷名是「${vol}」，应该是 TraceFlow"; fi
 visible="$(ls "$MNT" | tr '\n' ' ')"
 # 快捷方式的名字是英文 Applications（安装包窗口只有一种语言，用英文，docs/I18N.md 第 1 节）。ls 按名字排，它在 Captae.app 前面
 if [[ "$visible" == "Applications $(basename "$APP") " ]]; then pass "窗口里只有 $(basename "$APP") 和 Applications 快捷方式"; else fail "窗口里的东西不对：$visible"; fi

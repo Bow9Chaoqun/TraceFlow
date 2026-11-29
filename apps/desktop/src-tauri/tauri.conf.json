@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Captae",
+  "productName": "TraceFlow",
   "version": "0.3.1",
   "identifier": "app.captae.desktop",
   "build": {
@@ -12,7 +12,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Captae",
+        "title": "溯光 TraceFlow",
         "url": "index.html",
         "width": 1440,
         "height": 900,
@@ -65,8 +65,10 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwN0MyQTlBRUQyNzEwREMKUldUY0VDZnRtaXA4VUNZNi9YU0wzd0ZIdHhycFY0MXRlUVBNeUs2VldFZlVKeUQwL3N0TTAwZSsK",
-      "endpoints": [],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM4Njc1MDY2ODc0RkE5ODEKUldTQnFVK0habEJuT0FJUnlMd1l1TXp0dndkMFlOSmFHUW1GUjM1c3p6NUlhTTZIQ1kwRk1rZ2EK",
+      "endpoints": [
+        "https://github.com/Bow9Chaoqun/TraceFlow/releases/latest/download/latest.json"
+      ],
       "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"

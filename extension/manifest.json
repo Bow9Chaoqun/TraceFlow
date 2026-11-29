@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Captae",
+  "name": "溯光 TraceFlow",
   "version": "0.3.1",
   "description": "__MSG_description__",
   "default_locale": "en",
@@ -11,8 +11,8 @@
     "128": "icons/128.png"
   },
   "action": {
-    "default_popup": "popup/index.html",
-    "default_title": "Captae",
+    "default_popup": "tracecut/popup/popup.html",
+    "default_title": "溯光 TraceFlow",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png"

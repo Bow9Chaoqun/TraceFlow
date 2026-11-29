@@ -18,7 +18,7 @@ key="${CAPTAE_UPDATER_KEY:-$ROOT/keys/updater.key}"
 [[ -f "$key" ]] || { echo "没有更新签名私钥：${key}（见 docs/DESIGN.md 第 15 节）" >&2; exit 1; }
 
 pw="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
-if [[ -z "$pw" ]]; then
+if [[ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD+x}" ]]; then
   pw="$(security find-generic-password -a captae -s 'Captae updater signing key' -w 2>/dev/null)" || {
     echo "钥匙串里没有更新签名私钥的密码（服务名「Captae updater signing key」），也没有设 TAURI_SIGNING_PRIVATE_KEY_PASSWORD" >&2
     exit 1

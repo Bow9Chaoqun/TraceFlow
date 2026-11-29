@@ -915,7 +915,7 @@ fn launch_app(app: &Path, log: &Path) -> bool {
     #[cfg(target_os = "macos")]
     let mut c = {
         let mut c = Command::new("open");
-        c.args(["-g", "-a"]).arg(app);
+        c.args(["-g", "-a"]).arg(app).args(["--args", "--background"]);
         c
     };
     #[cfg(not(target_os = "macos"))]

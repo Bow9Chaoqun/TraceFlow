@@ -70,14 +70,8 @@ export function icon(name, size = 16, stroke = 1.75) {
 }
 
 /** Captae 的标：黑色圆角方块 + 白色取景框和圆点（和应用图标、桌面端侧栏是同一个） */
-let logoSeq = 0;
 export function logo(size = 20) {
-  const id = 'cx-logo-' + (++logoSeq);
-  tpl.innerHTML = `<svg xmlns="${SVG_NS}" class="cx-logo" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" focusable="false">
-<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2e30"/><stop offset="1" stop-color="#0e0e0f"/></linearGradient></defs>
-<path d="M0 18C0 5.4 5.4 0 18 0h28c12.6 0 18 5.4 18 18v28c0 12.6-5.4 18-18 18H18C5.4 64 0 58.6 0 46Z" fill="url(#${id})"/>
-<g transform="translate(14.6 14.6) scale(1.45)" fill="none" stroke="#fff" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
-<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="2.6"/></g></svg>`;
+  tpl.innerHTML = `<svg xmlns="${SVG_NS}" class="cx-logo" viewBox="0 0 1024 1024" width="${size}" height="${size}" aria-hidden="true" focusable="false"><rect x="72" y="72" width="880" height="880" rx="202" fill="#101F2B"/><g fill="none" stroke="#54E0C4" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"><path d="M300 384v-68a36 36 0 0 1 36-36h66M622 280h66a36 36 0 0 1 36 36v68M300 652v56a36 36 0 0 0 36 36h352a36 36 0 0 0 36-36v-56M512 396v232m-104-99 104 104 104-104"/></g></svg>`;
   return tpl.content.firstElementChild;
 }
 

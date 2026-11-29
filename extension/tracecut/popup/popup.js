@@ -5,6 +5,54 @@
     import('./input-switch-polyfill.js');
   }
 
+  async function sourceTab() {
+    const id = Number(new URL(location.href).searchParams.get('sourceTabId'));
+    return id ? await chrome.tabs.get(id).catch(() => null) : (await chrome.tabs.query({active:true,currentWindow:true}))[0];
+  }
+  async function bridge(message) {
+    const tab = await sourceTab();
+    const response = await chrome.runtime.sendMessage({...message,tabId:tab?.id});
+    if (!response?.ok) throw new Error(response?.e || '操作失败');
+    return response.v;
+  }
+  const mediaStatus = document.getElementById('browser-media-status');
+  function status(text) { mediaStatus.textContent = text; mediaStatus.classList.remove('hidden'); }
+  async function transfer(message,button) {
+    button.disabled = true;
+    status('正在下载…');
+    try {
+      const result = await bridge(message);
+      status(result.mode === 'native' ? '已交给本机后台处理，无需打开应用面板。' : result.complete ? '已保存到浏览器下载文件夹。' : '已提交浏览器下载，请查看浏览器下载列表。');
+    } catch (error) { status(error.message); }
+    finally { button.disabled = false; }
+  }
+  async function loadMedia() {
+    const list = document.getElementById('browser-media');
+    list.replaceChildren();
+    try {
+      const state = await bridge({t:'browser-state'});
+      for (const item of state.items || []) {
+        const row = document.createElement('li'); row.className = 'log-row';
+        const label = document.createElement('span'); label.className = 'log-meta'; label.textContent = item.name || item.site || item.kind;
+        const button = document.createElement('button'); button.className = 'ghost-action'; button.textContent = item.hls || item.src === 'page' && !FBIGParser.detectPlatform(item.url) ? '后台下载' : '下载';
+        button.onclick = () => transfer({t:'browser-download',itemId:item.id},button);
+        row.append(label,button); list.append(row);
+      }
+      if (!list.children.length) { const empty = document.createElement('li'); empty.className = 'empty-hint'; empty.textContent = '播放网页媒体后刷新；七平台作品也可直接粘贴链接下载。'; list.append(empty); }
+    } catch (error) { status(error.message); }
+  }
+  document.getElementById('media-refresh').onclick = loadMedia;
+  document.getElementById('download-any-btn').onclick = event => {
+    const url = FBIGParser.extractFirstUrl(document.getElementById('url-input').value);
+    if (!url) { status('请先粘贴作品或媒体链接。'); return; }
+    transfer({t:'standalone-download',url},event.currentTarget);
+  };
+  document.getElementById('desktop-tools').onclick = async () => {
+    const tab = await sourceTab();
+    await chrome.tabs.create({url:chrome.runtime.getURL('popup/index.html')+(tab?.id ? '?tab='+tab.id : '')});
+  };
+  loadMedia();
+
   const HISTORY_KEY = 'lookup_history';
   const COLLECTED_KEY = 'collected_items';
   const AUTO_COLLECT_KEY = 'auto_collect_enabled';
@@ -222,8 +270,7 @@
     currentTabBody.className = 'monitor-empty';
     currentTabBody.textContent = '正在读取当前标签页...';
 
-    const sourceId = Number(new URL(location.href).searchParams.get('sourceTabId'));
-    const tab = sourceId ? await chrome.tabs.get(sourceId).catch(() => null) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    const tab = await sourceTab();
     if (!tab?.id || !tab.url) {
       currentTabBody.textContent = '无法读取当前标签页，请在下方粘贴链接解析。';
       return;

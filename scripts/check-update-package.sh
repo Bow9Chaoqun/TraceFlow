@@ -37,13 +37,13 @@ if out="$(python3 -I "$ROOT/scripts/check-update-sig.py" "$TGZ" "$VER" "$ROOT/ap
 section "2. 包里的东西"
 list="$(tar -tvzf "$TGZ" 2>&1)" || { fail "解不开：$list"; list=""; }
 tops="$(tar -tzf "$TGZ" 2>/dev/null | cut -d/ -f1 | sort -u | tr '\n' ' ')"
-if [[ "$tops" == "Captae.app " ]]; then pass "最上面一层只有 Captae.app"; else fail "最上面一层是：$tops"; fi
+if [[ "$tops" == "TraceFlow.app " ]]; then pass "最上面一层只有 Captae.app"; else fail "最上面一层是：$tops"; fi
 if grep -q ' link to ' <<<"$list"; then fail "有硬链接（更新插件解不开）：$(grep ' link to ' <<<"$list" | head -3 | tr '\n' ' ')"; else pass "没有硬链接"; fi
 if grep -qE '(^|/)\._' <<<"$(tar -tzf "$TGZ" 2>/dev/null)"; then fail "有 ._ 开头的扩展属性文件（打包时要设 COPYFILE_DISABLE=1）"; else pass "没有 ._ 文件"; fi
 
 section "3. 解开以后"
 # 和更新插件一样：每一项去掉最上面一层目录，解到一个新目录里（这个目录就是新的 Captae.app）
-APP="$WORK/Captae.app"
+APP="$WORK/TraceFlow.app"
 mkdir -p "$APP"
 if tar -xzf "$TGZ" -C "$APP" --strip-components 1 2>"$WORK/x.err"; then
   pass "解开了"

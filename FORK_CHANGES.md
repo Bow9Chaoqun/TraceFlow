@@ -1,4 +1,4 @@
-# Captae 0.3.1 — TraceCut integration fork
+# 溯光 TraceFlow 0.3.1
 
 Based on [Captae v0.3.0](https://github.com/sol1560/Captae/tree/v0.3.0), under the original AGPL-3.0-or-later license.
 
@@ -8,11 +8,11 @@ Based on [Captae v0.3.0](https://github.com/sol1560/Captae/tree/v0.3.0), under t
 - The browser sends the actual MP4 in bounded chunks through the existing native messaging bridge. Captae checks the source host, MP4 header, decoded video track and duration, then adds it to the regular video library. Existing files are never overwritten.
 - A plain non-YouTube HTTP 403 is reported as a rejected extractor request, rather than asserted to be a CAPTCHA. Existing YouTube 403/token retry behavior remains unchanged. Explicit CAPTCHA/bot challenges still keep their verification handling. No CAPTCHA solver, challenge bypass, proxy rotation or third-party parsing service was added.
 - A new editable SVG icon and matching macOS, Windows and browser-extension icon assets distinguish this fork.
-- Upstream automatic application update endpoints are disabled in this fork, so a later official release cannot silently replace these modifications. App updates are manual; yt-dlp's own update system is unchanged.
+- Application updates use `Bow9Chaoqun/TraceFlow` GitHub Releases with a new fork-only public key and signed version checks. The original author's update channel and signing key are not used. The private key remains in ignored local `keys/`; yt-dlp's own update system is unchanged.
 
 ## TraceCut 2.0.3 workspace
 
-The user-supplied extension is included under `extension/tracecut/`. It runs inside Captae's single MV3 extension, not as a second installed extension. Open it using **TraceCut** in the toolbar popup, or the TraceCut context-menu item. The workspace keeps the originating tab for current-page detection.
+The user-supplied extension is included under `extension/tracecut/`. It runs inside Captae's single MV3 extension, not as a second installed extension. The toolbar popup is now the standalone TraceFlow workspace. The secondary desktop-tools panel remains accessible from it. The workspace keeps the originating tab for current-page detection.
 
 | Original feature | Integration | Validation |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ The user-supplied extension is included under `extension/tracecut/`. It runs ins
 | Douyin/Kuaishou/Xiaohongshu share-page media and original images | Original platform adapters, mobile share-page request rule and offscreen image owner | Kuaishou fixture parsed and completed through browser download adapter |
 | TikTok original media and image posts | Browser player/structured data plus original download fallback | Known video downloaded with original TraceCut; Captae import core tests |
 | Instagram/Facebook/X media, galleries, network detection and view counts | Original parser/content modules retained | Syntax/asset checks; real account samples pending |
-| Original update endpoint | Replaced by Captae fork's manual app/extension updates | No TraceCut localhost service dependency |
+| Original update endpoint | Replaced by TraceFlow signed GitHub updates | No TraceCut localhost service dependency |
 
 When Captae's native extractor reports verification/login/unsupported errors on these sites, its menu now also offers a **TraceCut** browser download attempt. Errors remain visible if the platform actually denies access. TraceCut downloads use the browser's normal Downloads folder; the TikTok in-player Captae MP4 path additionally imports into Captae's library. Existing TraceCut extension history lives in its own extension profile and is not automatically migrated into Captae's new storage.
 
@@ -56,8 +56,20 @@ The Mac release from this fork may be locally signed without Apple notarization;
 
 The supplied TikTok work `7712823127293709590` played normally in Chrome. Original Captae's browser job failed with `Unable to download webpage: HTTP Error 403: Forbidden`, which its generic error classifier labeled `need_verify`. The original TraceCut browser-session download completed for the same work. These facts support a browser-session fallback and correcting the unsupported CAPTCHA inference; they do not establish that every 403 has the same cause.
 
-Core unit tests: 286 passed, including the expanded seven-platform plain-403/challenge regression and updated HLS rejection classification. Local real-FFmpeg download/conversion fixture: passed. Extension tests: 16 passed (including module protocol separation and share-page download completion). Frontend production, mock and popup builds passed. Strict translation checks passed for Captae's eight languages; imported TraceCut UI retains its original Chinese language. Windows compilation could not run because the GNU Windows Rust target is absent; Linux Docker checks could not run because the local daemon is stopped. macOS release bundle checks and final installation status must be confirmed separately.
+Core unit tests: 286 passed, including the expanded seven-platform plain-403/challenge regression and updated HLS rejection classification. Local real-FFmpeg download/conversion fixture: passed. Extension tests: 21 passed (including module protocol separation and share-page download completion). Frontend production, mock and popup builds passed. Strict translation checks passed for Captae's eight languages; imported TraceCut UI retains its original Chinese language. Windows compilation could not run because the GNU Windows Rust target is absent; Linux Docker checks could not run because the local daemon is stopped. macOS release bundle checks and final installation status must be confirmed separately.
 
 ## Packaging regression
 
 The first local-signed release check exposed a Python framework packaging failure: Tauri dereferenced `_internal/Python` into a standalone file with the same SHA-256 as the source binary, but `codesign -vv` rejected its missing framework Info.plist context. The original source symlink verified successfully. The release script now restores the validated yt-dlp directory using `ditto` before sealing the app, preserving the original framework links and signatures.
+
+## Independent browser operation and branding
+
+The main extension workspace no longer checks whether the desktop app is open. Seven-platform links use browser-only TraceCut adapters. Captured direct media and direct file URLs go straight to the browser download manager. Unsupported-page extraction and HLS/DASH merging use the installed local engine on demand. On macOS the native launcher now passes `--args --background`, so it can start without the main window. The secondary media panel also permits operations while its connection state is `off`; real host-missing errors remain meaningful for desktop-only work.
+
+Visible product name: **溯光 TraceFlow**; application and installer name: **TraceFlow.app** and **TraceFlow_0.3.1_aarch64.dmg**. Internal `captae` CLI/protocol names, bundle identifier and existing data paths remain compatible with previous installations, preserving the local library and native messaging connection. Original project attribution is retained.
+
+## Publishing future updates
+
+Bump the workspace, Tauri, npm and extension versions together, test, commit and push to this repository. With Tauri CLI and sidecars installed, run `scripts/release-traceflow.sh v<version>` on the maintainer Mac. It builds the app, restores framework links, creates and verifies the signed update archive, produces `latest.json`, stages a draft release, uploads its assets and publishes it. The updater chooses `darwin-aarch64-app`; other platform builds are not advertised by this Mac-only release. Never replace `keys/updater.key` after publishing: installed clients trust its public key. Keep a private offline backup of the key; the key and its local generation log are ignored by Git.
+
+The app's **检查更新 / Check for updates** action reads only this fork's channel. This initial version cannot offer an upgrade to itself; it should report that it is current once the release is published.
