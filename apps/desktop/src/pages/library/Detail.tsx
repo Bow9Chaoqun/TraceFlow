@@ -42,6 +42,7 @@ import { ConcatOp } from "./Steps";
 import { assetMenu, type Tool } from "./menu";
 import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, sitePages, sourceUrl, type Asset } from "./model";
 import { Subtitle } from "./Subtitle";
+import { Notes } from "./Notes";
 import { Trim } from "./Trim";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
@@ -60,6 +61,9 @@ export type DetailProps = {
   openTools?: number;
   /** 窄窗口的浮卡有关闭按钮 */
   onClose?: () => void;
+  onRelink: (a: Asset) => void;
+  onSeek: (seconds: number) => void;
+  seek?: {seconds:number;tick:number};
 };
 
 /** 换素材的交叉淡化：鼠标点 120ms，键盘直接换。退场的那张拿不到新 props，
@@ -80,7 +84,7 @@ export function Detail(p: DetailProps) {
             <TipIcon size="sm" variant="secondary" icon={Cancel01Icon} label={t("关上详情")} onClick={p.onClose} />
           </div>
         )}
-        <Preview a={a} />
+        <Preview a={a} seek={p.seek} />
         <div className="cp-dtitle lib-dtitle">{a.title}</div>
         {a.desc && <p className="cp-desc lib-desc">{a.desc}</p>}
         {!a.exists && (
@@ -103,6 +107,7 @@ export function Detail(p: DetailProps) {
           <Info a={a} onOpenAsset={p.onOpenAsset} />
           <Tags a={a} />
         </Section>
+        <Section id="notes" title={t("笔记与片段")}><Notes key={a.id} a={a} onSeek={p.onSeek}/></Section>
         {a.exists && (isMedia(a) || isImage(a)) && (
           <Section id="tools" title={isImage(a) ? t("转换格式") : t("处理")} openSignal={p.openTools}>
             {isVideo(a) && <ConcatOp a={a} />}
@@ -155,7 +160,7 @@ function useMediaSrc(path: string, want: boolean): string {
   return direct ? fileSrc(path) : src;
 }
 
-function Preview({ a }: { a: Asset }) {
+function Preview({ a, seek }: { a: Asset; seek?: {seconds:number;tick:number} }) {
   const [play, setPlay] = useState(false);
   const [bad, setBad] = useState(false);
   const media = useRef<HTMLMediaElement | null>(null);
@@ -164,6 +169,8 @@ function Preview({ a }: { a: Asset }) {
   };
   const canPlay = a.exists && (isVideo(a) || isAudio(a));
   const src = useMediaSrc(a.path, play);
+  useEffect(()=>{if(seek&&canPlay){setPlay(true);setBad(false);if(media.current&&media.current.readyState>=1){media.current.currentTime=seek.seconds;media.current.pause();}}},[seek?.tick,canPlay]);
+  const positioned=()=>{if(seek&&media.current){media.current.currentTime=seek.seconds;media.current.pause();}};
   useEffect(() => {
     if (!play || bad) return;
     const timer = window.setTimeout(() => {
@@ -176,11 +183,11 @@ function Preview({ a }: { a: Asset }) {
     <div className="cp-preview lib-preview" data-kind={a.type} data-gone={!a.exists || undefined} data-playing={(play && !bad) || undefined}>
       {play && isVideo(a) && !bad ? (
         // 系统自带的播放控件：键盘、全屏、画中画都有；放不了（MKV 这类 WebKit 不认的报错，WebM 停住不动）就退回「用默认程序打开」
-        <video ref={keep} src={src || undefined} controls autoPlay playsInline onError={() => setBad(true)} />
+        <video ref={keep} src={src || undefined} controls autoPlay={!seek} onLoadedMetadata={positioned} playsInline onError={() => setBad(true)} />
       ) : (
         <Cover a={a} bars={44} />
       )}
-      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls autoPlay onError={() => setBad(true)} />}
+      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls autoPlay={!seek} onLoadedMetadata={positioned} onError={() => setBad(true)} />}
       {canPlay && !play && (
         <button className="cp-play lib-play" aria-label={t("在这里播放")} title="" onClick={() => setPlay(true)}>
           <Icon icon={PlayIcon} size={15} />
@@ -201,7 +208,7 @@ function Preview({ a }: { a: Asset }) {
 
 /* ---------------- 操作 ---------------- */
 
-function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
+function Actions({ a, onAskTrash, onAskRemove, onTool, onRelink }: DetailProps) {
   const url = sourceUrl(a);
   const more = (
     <DropdownMenu
@@ -214,6 +221,7 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
   if (!a.exists)
     return (
       <div className="cp-dactions">
+        <Button size="sm" variant="secondary" onClick={()=>onRelink(a)}>{t("重新关联文件")}</Button>
         {url && (
           <Button size="sm" className="cp-pill" icon={<Icon icon={Download04Icon} size={14} />} onClick={() => redownload(a)}>
             {t("重新下载")}
@@ -298,7 +306,7 @@ function ShareButton({ a }: { a: Asset }) {
 /* ---------------- 分节（和下载页的详情同一个写法，收起状态记在界面偏好里） ---------------- */
 
 function Section({ id, title, openSignal, children }: { id: string; title: string; openSignal?: number; children: ReactNode }) {
-  const [open, setOpen] = useState(() => getPref(`lsec:${id}`, true));
+  const [open, setOpen] = useState(() => getPref(`lsec:${id}`, id !== "notes"));
   useEffect(() => {
     if (openSignal) setOpen(true);
   }, [openSignal]);

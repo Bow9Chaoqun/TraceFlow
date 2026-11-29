@@ -359,5 +359,24 @@
   "{n}秒后自动恢复": {
     "one": "Resume automatically in {n} second",
     "other": "Resume automatically in {n} seconds"
-  }
+  },
+  "候选文件的媒体类型不一致": "The candidate has a different media type",
+  "内容已更新，请重新打开后再保存": "This content changed. Reopen it before saving.",
+  "原文件已经恢复或不可访问，已保留原记录": "The original file is available again or cannot be checked. The original record was kept.",
+  "导出素材包": "Export material package",
+  "建立内容索引": "Build content index",
+  "找回移动的素材": "Find moved media",
+  "文件在处理过程中发生变化，请重试": "The file changed during processing. Try again.",
+  "文件已经不在了": "The file is missing",
+  "查找重复素材": "Find duplicate media",
+  "没有可导出的本地文件": "No local files available to export",
+  "片段时间范围无效": "Enter a valid clip range within the media duration",
+  "笔记或片段数量超出限制": "The notes or number of clips exceed the limit",
+  "请先确认候选文件属于该素材": "Confirm that the candidate file belongs to this item first",
+  "请输入不超过256字的搜索内容": "Enter a search query of up to 256 characters",
+  "选择素材文件": "Choose media file",
+  "选择要搜索的文件夹": "Choose folder to search",
+  "重新关联文件": "Relink file",
+  "请选择普通文件": "Choose a regular file",
+  "请选择文件夹": "Choose a folder"
 }

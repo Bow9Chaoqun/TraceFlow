@@ -31,6 +31,7 @@ import { moveToTrash, openFile, removeFromLibrary, TRASH, trash, useOps } from "
 import { BatchBar } from "./library/Batch";
 import { CleanupDialog, type CleanupScope } from "./library/Cleanup";
 import { fetchAsset, knownAsset, useHidden, useLibrary } from "./library/data";
+import { Workspace, type WorkspaceScope } from "./library/Workspace";
 import { Detail } from "./library/Detail";
 import { GridSkeleton, Tile } from "./library/Grid";
 import { assetMenu, type Tool } from "./library/menu";
@@ -70,6 +71,8 @@ export function Library() {
   const [kbdPick, setKbdPick] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [trashing, setTrashing] = useState<Asset | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspaceScope | null>(null);
+  const [seek, setSeek] = useState<{id:number;seconds:number;tick:number}|undefined>();
   const [cleanup, setCleanup] = useState<CleanupScope | null>(null);
   /** 「用 AI 整理」/「管理分类」弹窗 */
   const [org, setOrg] = useState<OrganizeMode | null>(null);
@@ -139,6 +142,7 @@ export function Library() {
 
   /** how：mouse 点的（详情淡入淡出，窄窗口打开浮卡）；key 回车（不动画，打开浮卡）；nav 方向键（不动画，浮卡开关不变） */
   const select = useCallback((id: number, how: "mouse" | "key" | "nav" = "mouse") => {
+    setSeek(undefined);
     setSelId(id);
     setPref("libSel", id);
     setInstant(how !== "mouse");
@@ -518,6 +522,12 @@ export function Library() {
               </Button>
             )}
           />
+          <DropdownMenu className="lib-workspace-menu" align="end" aria-label={t("素材工具")} items={[
+            {label:t("找回移动的素材"),onSelect:()=>setWorkspace({mode:"relink",assets:[]})},
+            {label:t("查找重复素材"),onSelect:()=>setWorkspace({mode:"duplicates",assets:[]})},
+            {label:t("搜索视频内容"),onSelect:()=>setWorkspace({mode:"search",assets:pickedAssets.length?pickedAssets:items})},
+            {label:t("导出素材包"),onSelect:()=>setWorkspace({mode:"export",assets:pickedAssets.length?pickedAssets:items})},
+          ]} trigger={({triggerProps})=><Tooltip content={t("素材工具")}><Button aria-label={t("素材工具")} className="lib-workspace-trigger" icon={<Icon icon={FolderLibraryIcon} size={16}/>} variant="ghost" size="sm" {...triggerProps}>{t("素材工具")}</Button></Tooltip>}/>
           {cats.length ? (
             <DropdownMenu
               align="end"
@@ -627,6 +637,9 @@ export function Library() {
         onAskTrash={askTrash}
         onAskRemove={askRemove}
         onOpenAsset={selectById}
+        seek={seek?.id===selected?.id?seek:undefined}
+        onSeek={(seconds)=>setSeek({id:selected!.id,seconds,tick:Date.now()})}
+        onRelink={(a)=>setWorkspace({mode:"relink",assets:[a],id:a.id})}
         openTools={toolBump}
         onClose={onClose}
       />
@@ -697,6 +710,7 @@ export function Library() {
       )}
 
       <OrganizeDialog open={!!org} mode={org ?? lastOrg.current} onClose={() => setOrg(null)} onMode={setOrg} />
+      {workspace && <Workspace scope={workspace} onClose={()=>setWorkspace(null)} onLocate={(a,seconds)=>{setWorkspace(null);selectById(a.id);setSeek({id:a.id,seconds,tick:Date.now()});}}/>}
       {cleanup && <CleanupDialog scope={cleanup} onClose={() => { setCleanup(null); requestAnimationFrame(() => cleanupReturn.current?.focus()); }} onDone={() => { clearPicks(); void lib.reload(); }} />}
 
       <AlertDialog

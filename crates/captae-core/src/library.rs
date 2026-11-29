@@ -602,6 +602,56 @@ impl Library {
         Ok(())
     }
 
+    pub fn cache_compare_set(
+        &self,
+        id: i64,
+        key: &str,
+        old: Option<&str>,
+        value: &str,
+    ) -> Result<bool> {
+        let db = self.db.lock().unwrap();
+        let n = if let Some(old) = old {
+            db.execute(
+                "UPDATE asset_cache SET value=?3, at=?4 WHERE asset_id=?1 AND key=?2 AND value=?5",
+                params![id, key, value, crate::util::now_ms(), old],
+            )?
+        } else {
+            db.execute(
+                "INSERT OR IGNORE INTO asset_cache(asset_id,key,value,at) VALUES(?1,?2,?3,?4)",
+                params![id, key, value, crate::util::now_ms()],
+            )?
+        };
+        Ok(n == 1)
+    }
+
+    pub fn relink_missing(
+        &self,
+        id: i64,
+        path: &Path,
+        probe: &crate::ffmpeg::Probe,
+        keep_index: bool,
+    ) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let old: String =
+            tx.query_row("SELECT path FROM assets WHERE id=?1", [id], |r| r.get(0))?;
+        anyhow::ensure!(
+            matches!(Path::new(&old).try_exists(), Ok(false)),
+            crate::tr!("原文件已经恢复或不可访问，已保留原记录")
+        );
+        tx.execute("UPDATE assets SET path=?2,size=?3,width=?4,height=?5,duration=?6,format=?7 WHERE id=?1",params![id,path.display().to_string(),probe.size as i64,probe.width,probe.height,probe.duration,probe.format])?;
+        if !keep_index {
+            tx.execute("UPDATE assets SET transcript='' WHERE id=?1", [id])?;
+            tx.execute(
+                "DELETE FROM asset_cache WHERE asset_id=?1 AND key='search_cues'",
+                [id],
+            )?;
+        }
+        Self::reindex(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn count(&self) -> Result<u64> {
         let db = self.db.lock().unwrap();
         Ok(db.query_row("SELECT count(*) FROM assets", [], |r| r.get::<_, i64>(0))? as u64)

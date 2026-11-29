@@ -56,6 +56,7 @@ function when(ms: number): string {
   return `${days} 天前`;
 }
 
+const workspaceDocs = new Map<number, {revision:number;note:string;clips:unknown[]}>();
 const transcripts = new Map<number, string>();
 const silent = new Set<number>();
 
@@ -672,6 +673,15 @@ export const libraryHandlers: Record<string, MockHandler> = {
     ctx.emit({ type: "task", task: c });
     return true;
   },
+  library_workspace_task_id: () => Date.now(),
+  library_document: ({id}) => workspaceDocs.get(Number(id))??{revision:0,note:"",clips:[]},
+  library_save_document: ({id,doc}) => {const old=workspaceDocs.get(Number(id));if(doc.revision!==(old?.revision??0))throw new Error("Content changed; reopen before saving");const saved={...doc,revision:doc.revision+1};workspaceDocs.set(Number(id),saved);return saved;},
+  library_duplicates: async (_,ctx) => {await sleep(350);const assets=[...lib(ctx).values()].filter(a=>a.exists&&a.type==="video").slice(0,2).map(copy);return assets.length===2?[{kind:"same_work",recommended:assets[0].id,assets}]:[];},
+  library_relink_preview: async ({id},ctx) => {await sleep(350);const assets=[...lib(ctx).values()].filter(a=>id? a.id===Number(id):!a.exists).slice(0,3);return {matches:assets.map(a=>({asset:copy(a),candidates:[{asset_id:a.id,path:"/mock/Relocated/"+a.path.split("/").pop(),sha256:"mock",exact:false,bytes:a.bytes}]})),scanned:12,truncated:false};},
+  library_relink_commit: ({candidate,allowUnverified},ctx) => {if(!allowUnverified&&!candidate.exact)throw new Error("Please confirm the file");const a=need(ctx,candidate.asset_id);a.path=candidate.path;a.exists=true;ctx.emit({type:"library"});return copy(a);},
+  library_content_search: async ({query},ctx) => {await sleep(350);const a=[...lib(ctx).values()].find(a=>a.exists&&a.type==="video");return {hits:a?[{asset:copy(a),start:12.5,end:18,text:"Mock: "+String(query),kind:"subtitle"}]:[],indexed:3,unindexed:24,ai:false,fallback:false};},
+  library_index: async ({ids}) => {await sleep(350);return {indexed:ids,failed:[]};},
+  library_export_package: async ({ids}) => {await sleep(350);return {path:"/mock/TraceFlow-materials.zip",exported:ids.length,skipped:[]};},
   library_query: ({ q = {} }, ctx) => {
     startDemoTask(ctx);
     const all = [...lib(ctx).values()];

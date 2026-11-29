@@ -17,6 +17,7 @@ pub mod errors;
 pub mod ffmpeg;
 pub mod i18n;
 pub mod library;
+pub mod library_tools;
 pub mod llm;
 pub mod codex;
 pub mod login;

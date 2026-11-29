@@ -1,4 +1,4 @@
-# 溯光 TraceFlow 0.3.2
+# 溯光 TraceFlow fork changes
 
 Based on [Captae v0.3.0](https://github.com/sol1560/Captae/tree/v0.3.0), under the original AGPL-3.0-or-later license.
 
@@ -129,3 +129,22 @@ Confirmed causes: only rate-limited jobs had scheduled retries; browser failures
 Validation: a pre-change regression confirmed that Network failures had no retry deadline. `cargo test -p captae-core --lib`: 299 passed, 1 ignored. 35 extension tests passed, including readiness, terminal failure stops, cancellation, durable checkpoint resumption, lost acknowledgements and protocol compatibility. The broker integration test observed a real scheduled automatic retry and then a terminal verification stop. Desktop/CLI check, frontend typecheck, mock build and strict translations passed. Mock UI showed a recovery countdown and the pause entry. Original media was not removed by tests. Packaging and update signatures are checked separately before publication.
 
 Limits: this is bounded recovery for classified transient errors, not a promise to defeat login/verification or make unavailable media downloadable. Real-site failures vary; the deterministic end-to-end recovery fixture provides repeatable evidence. The other five approved library features are tracked in TRACEFLOW_ROADMAP.md and are not part of this version.
+
+## 0.4.0: media workspace tools
+
+The user approved all six roadmap items and staged signed GitHub updates. Automatic recovery shipped first as 0.3.4; 0.4.0 adds the remaining library tools under **素材工具**, using the existing desktop components and design tokens.
+
+- **Relink files:** native file/folder chooser, bounded folder scan (10,000 entries / depth 8), candidate preview and per-item choice. A cached SHA-256 can identify a renamed file; legacy files without a fingerprint are matched by size/name and require explicit confirmation, or can be selected manually. Recheck the candidate hash, media type and confirmed absence of the original immediately before updating its path. Retain notes, tags and category. Unverified replacements discard stale transcript indexes. No original file is moved or deleted.
+- **Duplicate review:** SHA-256 exact groups and distinct source-work groups, with resolution/size ranking. Profile URLs are not work identity. This view never deletes files automatically.
+- **Content search:** index website/local speech-recognition subtitles with cue times, include saved clips and notes, and distinguish text metadata matches from timed matches. Optional AI keyword expansion uses the configured model, sends only the query and falls back to local keyword search. This is transcript/notes search, not visual scene recognition. New transcription is explicit and requires the existing speech-recognition components when website subtitles are unavailable.
+- **Notes and saved clips:** durable per-asset documents, optimistic revision checks, validated ranges, timestamp navigation and precise export through the existing trim/import path. Missing originals keep their notes readable; playback/export stays unavailable. Removing a library record also removes its associated notes/clips, now stated in cleanup confirmation.
+- **ZIP packages:** choose from selected/currently loaded items; bundle originals, available covers, timed SRT or existing text transcript, notes JSON and relative-path manifest/source links. Missing files are reported. Refuse overwriting an existing ZIP; avoid media-name collisions; cancel and remove partial output. Source media stays in place.
+- Hashing/scanning/export run in cancellable background tasks. The modal reserves its own task ID so Cancel does not stop another task. Existing downloads, browser receipts and library ingestion remain unchanged. No new extension permission or dependency was added.
+
+Validation:
+
+- `cargo test -p captae-core --lib`: 306 passed, 1 existing ignored. Seven workspace-specific tests cover durable notes/revision conflicts, exact/source matching, changed-file checks, relink preservation, timed search/fallback and ZIP integrity/cancellation.
+- `TRACEFLOW_MEDIA_FIXTURE=<temporary 30-second H.264 MP4> TRACEFLOW_FFMPEG=<local ffmpeg> cargo test -p captae-core --test library_workspace -- --ignored`: passed. Actual FFmpeg probing, cover generation, renamed-file relink, byte duplicate detection, 12.5-second cue search, exact 3-second trim/import and package contents verified in a temporary library.
+- Desktop/CLI compilation, frontend typecheck, production and mock builds, and strict eight-language checks passed. The inherited extension recovery fixtures remain part of regression validation.
+- Browser mock UI exercised review/confirmation, notes, clips, searches, export and a 900px window. A temporary playable fixture verified actual media `currentTime=12.5`, `duration=30`, `paused=true`, readyState 4, no playback error. That fixture was removed from the mock source before packaging.
+- macOS arm64 package and signed updater are verified by the release scripts. Windows target compilation was attempted but the target/toolchain is unavailable on this host; Docker's daemon is unavailable, so no Windows/Linux runtime result is claimed. No live-site CAPTCHA or persistent platform refusal is claimed fixed by these library additions.

@@ -1,0 +1,201 @@
+.workspace-body {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.workspace-body p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.workspace-body small,
+.workspace-notes small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.workspace-body h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+.workspace-body fieldset {
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+.workspace-body legend {
+  font-weight: 600;
+  padding-inline: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.workspace-path {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.workspace-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block: 8px;
+  min-width: 0;
+}
+.workspace-choice input {
+  accent-color: var(--accent);
+  margin-top: 5px;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.workspace-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace-choice input:focus-visible,
+.workspace-notes textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.workspace-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.workspace-row > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.workspace-row > button {
+  flex: none;
+}
+.workspace-group,
+.workspace-index {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.workspace-body form {
+  display: grid;
+  gap: 12px;
+}
+.workspace-body form > button,
+.workspace-index > button {
+  justify-self: start;
+  margin-top: 8px;
+}
+.workspace-error {
+  color: var(--err);
+  overflow-wrap: anywhere;
+}
+.workspace-status {
+  overflow-wrap: anywhere;
+}
+.workspace-notes {
+  display: grid;
+  gap: 12px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.workspace-notes label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.workspace-notes textarea {
+  resize: vertical;
+  min-height: 80px;
+  border: 1px solid var(--ink-2);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+.workspace-note-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.workspace-clip-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.workspace-clip-fields .wide {
+  grid-column: 1/-1;
+}
+.workspace-clip {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.workspace-clip p {
+  white-space: pre-wrap;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.workspace-clip strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.workspace-notes input {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .workspace-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .workspace-body {
+    gap: 12px;
+  }
+}
+
+.workspace-notes form {
+  display: grid;
+  gap: 10px;
+}
+.workspace-notes form > button {
+  justify-self: start;
+}
+.workspace-notes h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.workspace-body .workspace-row p {
+  max-width: 65ch;
+}
+.workspace-body input,
+.workspace-notes input {
+  caret-color: var(--accent);
+}
+.workspace-body ::selection,
+.workspace-notes ::selection {
+  background: var(--accent-soft);
+}
+
+/* The dropdown anchor is a flex item too; keep it from squeezing the icon. */
+.lib-workspace-menu {
+  flex: none;
+}
+.lib-workspace-trigger {
+  min-width: 32px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@container libcol (max-width: 780px) {
+  .lib-workspace-trigger .ui-button__label {
+    display: none;
+  }
+  .lib-workspace-trigger {
+    padding-inline: 8px;
+    gap: 0;
+  }
+}

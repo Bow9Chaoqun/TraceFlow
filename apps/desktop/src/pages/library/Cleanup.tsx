@@ -61,6 +61,7 @@ export function CleanupDialog({ scope, onClose, onDone }: { scope: CleanupScope 
         {result.cover_errors > 0 && <p className="cp-dlg-p" role="alert">{t("{n}张缓存封面未能清理，记录已移除", { n: result.cover_errors })}</p>}
       </div> : <>
         {!error && <p className="cp-dlg-p">{items.length ? t("将移除{n}条记录及其缓存封面，此操作无法撤销。正常文件和仍在使用的封面会保留。", { n: items.length }) : t("没有需要清理的失效素材")}</p>}
+        <p className="cp-dlg-p">{t("移除记录也会删除该素材的笔记与收藏片段。")}</p>
         <p className="cp-dlg-p">{t("如果文件被移走或磁盘未连接，请先恢复路径或连接磁盘。")}</p>
         {items.length > 0 && <ul className="lib-cleanup-list">{items.slice(0, 5).map((a) => <li key={a.id}>{a.title || a.path}</li>)}{items.length > 5 && <li>{t("还有{n}项", { n: items.length - 5 })}</li>}</ul>}
       </>}

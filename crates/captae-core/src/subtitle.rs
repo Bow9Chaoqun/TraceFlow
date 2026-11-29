@@ -409,6 +409,7 @@ pub async fn from_url(core: &Core, o: UrlSubs, on: impl Fn(f64, &str)) -> Result
     let txt = to_txt(&cues);
     if let Some(a) = &asset {
         core.lib.set_transcript(a.id, &txt)?;
+        core.lib.cache_set(a.id, "search_cues", &serde_json::to_string(&cues)?)?;
         core.emit(crate::model::Event::Library);
     }
     let short: String = txt.chars().take(200_000).collect();
@@ -556,6 +557,7 @@ pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpt
     let out = crate::util::unique_path(media.with_file_name(crate::util::fit_name(&stem, &format!("{suffix}.{ext}"))));
     tokio::fs::write(&out, body).await?;
     core.lib.set_transcript(asset_id, &to_txt(&cues))?;
+    core.lib.cache_set(asset_id, "search_cues", &serde_json::to_string(&cues)?)?;
     core.emit(crate::model::Event::Library);
     Ok(SubResult { path: out, source, language: Some(lang).filter(|l| !l.is_empty()), cues: cues.len(), list: cues })
 }
