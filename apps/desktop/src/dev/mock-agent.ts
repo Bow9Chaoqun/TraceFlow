@@ -298,6 +298,13 @@ const CONFIGS = {
 const entry = { command: CMD, args: ["mcp", "--stdio"] };
 
 export const agentHandlers: Record<string, MockHandler> = {
+  iterlay_connect: () => ({ connected:true, directory:"/Users/demo/Library/Application Support/Iterlay", boards:[{id:"board-1",name:"Creative board"}], providers:[{id:"image-1",name:"Image provider",kind:"image",model:"configured model",ready:true},{id:"video-1",name:"Video provider",kind:"video",model:"configured model",ready:true}] }),
+  iterlay_local_assets: () => [{id:124,title:"Sintel reference",kind:"image",exists:true},{id:125,title:"Missing source",kind:"video",exists:false}],
+  iterlay_board_items: () => [{id:"node-1",title:"Created poster",kind:"image",exists:true}],
+  iterlay_send: () => ({sent:[124],failed:[]}),
+  iterlay_import: () => ({added:[200],failed:[]}),
+  iterlay_generate: async ({query}) => { await sleep(200); return (query as {kind:string}).kind === "image" ? {generationId:"mock-image-1"} : {videoGenerationId:"mock-video-1"}; },
+  iterlay_task: () => ({status:"succeeded"}),
   internet_status: () => ({ installed: qs.get("reach") !== "missing", version: "1.6.1", channels: [{ name: "github", description: "GitHub", actions: [ { name: "search", params: [{ name: "query", type: "str", required: true }, {name: "limit", type: "int"}] }, { name: "read", params: [{name: "target", type: "str", required: true}] } ] }], health: [{ channel: "github", status: "unverified" }] }),
   internet_query: async () => {
     await sleep(250);

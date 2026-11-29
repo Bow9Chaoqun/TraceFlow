@@ -471,6 +471,7 @@ export function Library() {
     { label: t("AI 模型设置…"), icon: Settings02Icon, onSelect: () => openSettingsAt("ai") },
   ];
 
+  const iterlaySelection = pickedAssets.length ? pickedAssets : selected ? [selected] : [];
   const topbar = (
     <Topbar
       title={catTitle || t("素材库")}
@@ -526,6 +527,7 @@ export function Library() {
             {label:t("找回移动的素材"),onSelect:()=>setWorkspace({mode:"relink",assets:[]})},
             {label:t("查找重复素材"),onSelect:()=>setWorkspace({mode:"duplicates",assets:[]})},
             {label:t("搜索视频内容"),onSelect:()=>setWorkspace({mode:"search",assets:pickedAssets.length?pickedAssets:items})},
+            {label:t("发送到 Iterlay"),disabled:!iterlaySelection.length || iterlaySelection.length>10 || iterlaySelection.some(a=>!a.exists || !["image","video"].includes(a.type)),onSelect:()=>go("agent",{tab:"iterlay",assets:iterlaySelection.map(a=>a.id).join(",")})},
             {label:t("导出素材包"),onSelect:()=>setWorkspace({mode:"export",assets:pickedAssets.length?pickedAssets:items})},
           ]} trigger={({triggerProps})=><Tooltip content={t("素材工具")}><Button aria-label={t("素材工具")} className="lib-workspace-trigger" icon={<Icon icon={FolderLibraryIcon} size={16}/>} variant="ghost" size="sm" {...triggerProps}>{t("素材工具")}</Button></Tooltip>}/>
           {cats.length ? (

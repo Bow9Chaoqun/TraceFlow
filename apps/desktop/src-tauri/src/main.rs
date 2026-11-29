@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use tauri::{Emitter, Manager, State};
 
 mod agent_cmds;
+mod iterlay_cmds;
 mod app_update;
 mod asset_scope;
 mod category_cmds;
@@ -867,6 +868,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
         f
     }
     let handler = typed(tauri::generate_handler![
+            iterlay_cmds::iterlay_connect, iterlay_cmds::iterlay_local_assets, iterlay_cmds::iterlay_board_items, iterlay_cmds::iterlay_send, iterlay_cmds::iterlay_import, iterlay_cmds::iterlay_generate, iterlay_cmds::iterlay_task,
             boot, set_settings, set_presets, preset_check, take_sniffed, library_count, add_job, job_action, set_variant, pause_all, resume_all,
             reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, save_dir_label, window_ctl, library_query, library_tags,
             task_convert, task_subtitle, task_trim, js_log, deps_status, open_url, install_whisper, extension_path, extension_install_help,

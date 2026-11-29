@@ -3,13 +3,14 @@
 // 地址 #/agent；#/agent?tab=presets 直接到预设（侧栏「预设 › 管理」、输入框的「管理预设…」会这样跳）。
 // 动效：切页不动画（配方 a）；连接状态点只做 150ms 颜色过渡、不脉冲（配方 k1）；调用记录新来的一条按 k2 进场，其余见各文件。
 import "./agent/agent.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
 import { clearParams, useRoute } from "@/lib/route";
 import { useApp } from "@/lib/store";
 import { Topbar } from "@/shell/Topbar";
 import { useAgentInfo, useClients } from "./agent/act";
 import { Calls } from "./agent/Calls";
+import { Iterlay } from "./agent/Iterlay";
 import { Reach } from "./agent/Reach";
 import { Access, Connect } from "./agent/Connect";
 import { clientName, mcpLine } from "./agent/model";
@@ -21,15 +22,18 @@ export function Agent() {
   const clients = useClients();
   const info = useAgentInfo();
   const route = useRoute();
+  const [iterlayAssets] = useState(() => (route.params.get("assets") || "").split(",").map(Number).filter(n => Number.isSafeInteger(n) && n > 0).slice(0,10));
+  const iterlayRef = useRef<HTMLDivElement>(null);
   const presetsRef = useRef<HTMLElement>(null);
   const line = mcpLine(on, clients);
 
   // ?tab=presets：滚到预设。刚切到这一页时直接到位（切页不动画），已经在这一页时平滑滚过去（减少动效时也直接到位）
   const mountedAt = useRef(Date.now());
   useEffect(() => {
-    if (route.page !== "agent" || route.params.get("tab") !== "presets") return;
+    if (route.page !== "agent" || !["presets", "iterlay"].includes(route.params.get("tab") || "")) return;
     const smooth = Date.now() - mountedAt.current > 400 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-    requestAnimationFrame(() => presetsRef.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }));
+    const target = route.params.get("tab") === "iterlay" ? iterlayRef : presetsRef;
+    requestAnimationFrame(() => target.current?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" }));
     clearParams();
   }, [route]);
 
@@ -54,6 +58,7 @@ export function Agent() {
               <Access on={on} clients={clients} />
               <Connect info={info} />
               <Reach />
+              <div ref={iterlayRef}><Iterlay initialAssetIds={iterlayAssets} /></div>
               <Calls info={info} />
               <Tools />
             </div>

@@ -1,0 +1,9 @@
+.cp-iterlay-pane { padding: 16px; }
+.cp-iterlay-pane > form { margin-bottom: 16px; }
+.cp-iterlay-pane > form .cp-reach-actions { margin-top: 10px; }
+.cp-iterlay-block { margin-top: 24px; padding-top: 16px; border-top: .5px solid var(--line); }
+.cp-iterlay-block h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 8px; }
+.cp-iterlay-media { display: flex; flex-direction: column; gap: 12px; max-height: 280px; overflow: auto; margin: 14px 0; padding: 2px; }
+.cp-iterlay-media .ui-checkbox { min-width: 0; overflow-wrap: anywhere; }
+.cp-iterlay-task { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.6; }
+.cp-iterlay .cp-reach-note { white-space: pre-wrap; }

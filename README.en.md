@@ -209,3 +209,11 @@ Volae is a customer relationship and growth system for businesses that sell to c
 ### Internet research (Agent-Reach)
 
 Open **AI assistant → Internet research** to inspect channels, search posts, read links, comments and subtitles, open sources or send media links to the existing download queue. This reuses your installed [Agent-Reach](https://github.com/Panniantong/Agent-Reach) (MIT), an optional external tool that is not bundled, installed or signed into automatically. Follow its official instructions for channel setup and sign-in. Verification, rate limits and missing setup are reported without automatic retries. MCP tools `internet_channels` and `internet_query` respect the existing AI access and individual tool switches.
+
+### Iterlay creative workspace
+
+Select 1–10 available images or videos in the Library, then use **Asset tools → Send to Iterlay**. Connect and choose a board to send media, or copy selected board results into TraceFlow. Importing the same managed path again does not duplicate Library entries. The integration panel lists the latest 100 items; select older items from the Library.
+
+This uses your existing [Iterlay](https://github.com/Davied-H/iterlay) (MIT) authenticated local API and saved model configuration, without bundling its code or reading model credentials. The default connection uses Iterlay’s user data folder; browser development mode requires selecting the workspace’s `user-data` folder containing `local-api.json` (never share that file). Iterlay must be running. Sending supports PNG/JPEG/WebP/GIF/MP4/MOV/WebM, up to 20 MiB per file. Oversized files are reported without automatic compression.
+
+Image and video generation require a manual submission each time, may incur model charges and are never automatically retried. Videos default to 5 seconds from text only, without unrelated board references. The latest task ID is saved for manual progress checks; closing TraceFlow does not cancel Iterlay or remote tasks.

@@ -566,5 +566,6 @@
   "选择要搜索的文件夹": "Choose folder to search",
   "重新关联文件": "Relink file",
   "重新读取笔记": "Reload notes",
-  "需要人工确认": "Manual confirmation required"
+  "需要人工确认": "Manual confirmation required",
+  "发送到 Iterlay": "Send to Iterlay"
 }
