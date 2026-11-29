@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 检查打好的 macOS 安装包（dmg）。只读挂载、看完就卸载；不运行桌面端，不安装，不碰用户的数据。
 #
-#   1. 安装包和 Captae.app 的大小；Info.plist 的标识、版本（和 tauri.conf.json 对照）
+#   1. 安装包和 TraceFlow.app 的大小；Info.plist 的标识、版本（和 tauri.conf.json 对照）
 #   2. 附带程序齐不齐：captae、yt-dlp、deno、ffmpeg、ffprobe、aria2c（含 aria2 的动态库和 OpenSSL 模块），
 #      都跑得出版本（干净的 PATH、临时的 HOME 和 CAPTAE_HOME，用 sandbox-exec 挡住 /opt/homebrew 和 /usr/local，模拟没装 Homebrew 的 Mac），
 #      codesign -v 能过；版本和 fetch-sidecars.sh 写的一致；程序和库的加载路径里没有 Homebrew 的目录
-#   3. 签名和公证：整个 Captae.app 的签名封好没有（没封好的话，从网上下载后打开很可能被系统说成「已损坏」）；
+#   3. 签名和公证：整个 TraceFlow.app 的签名封好没有（没封好的话，从网上下载后打开很可能被系统说成「已损坏」）；
 #      用 Developer ID 签的：每个程序和库同一个团队、hardened runtime、时间戳、公证结果钉在 app 和 dmg 上、Gatekeeper 认；只是本地签名的提醒一条
 #   4. 正式构建：嵌进桌面端的前端文件里没有演示数据（src/dev/），图片只有上手引导的剧照；
 #      apps/desktop/dist 和包里是同一次构建时，再在前端代码里搜演示后端的痕迹
@@ -13,7 +13,7 @@
 #      也没有打包那台电脑上的主目录路径（里面有用户名；scripts/build-release.sh 编译时去掉）
 #   6. 插件文件夹在不在、popup/ 是构建产物（没有源码、没有 node_modules）；和仓库里的 extension/ 对照
 #   7. 许可证：LICENSE、licenses/ 和 THIRD_PARTY_NOTICES.md 在不在、每个附带程序有没有自己的目录；和仓库对照
-#   8. 安装包窗口：卷名、根目录只有 Captae.app 和 Applications 快捷方式（指向「应用程序」文件夹，名字用英文）、背景图（1 倍 + 2 倍）、
+#   8. 安装包窗口：卷名、根目录只有 TraceFlow.app 和 Applications 快捷方式（指向「应用程序」文件夹，名字用英文）、背景图（1 倍 + 2 倍）、
 #      .DS_Store 里的窗口大小和图标位置和 apps/desktop/src-tauri/dmg/layout.json 一致（读 .DS_Store 要 target/dmgbuild-venv）
 #   9. 应用内更新：桌面端里的更新公钥和 tauri.conf.json 一致、更新地址是 GitHub 上的正式地址、没有允许 http 的测试配置；
 #      自带的 yt-dlp 旁边有 version.txt（Captae 据此判断自带的和自动更新装的哪个新）。更新包本身由 scripts/check-update-package.sh 检查
@@ -78,7 +78,7 @@ echo "检查 $(basename "$DMG")（$(basename "$APP")）"
 section "1. 大小和 Info.plist"
 dmg_bytes="$(stat -f %z "$DMG")"
 app_kb="$(du -sk "$APP" | awk '{print $1}')"
-pass "安装包 $(mb "$dmg_bytes")（$dmg_bytes 字节）；装好以后 Captae.app 约 $(mb $((app_kb * 1024)))"
+pass "安装包 $(mb "$dmg_bytes")（$dmg_bytes 字节）；装好以后 TraceFlow.app 约 $(mb $((app_kb * 1024)))"
 plist() { plutil -extract "$1" raw -o - "$C/Info.plist" 2>/dev/null; }
 conf() { plutil -extract "$1" raw -o - "$ROOT/apps/desktop/src-tauri/tauri.conf.json" 2>/dev/null; }
 id="$(plist CFBundleIdentifier)"
@@ -190,7 +190,7 @@ if out="$(codesign --verify --deep --strict "$APP" 2>&1)"; then
   info="$(codesign -dvv "$APP" 2>&1)"
   if grep -q '^Authority=Developer ID Application:' <<<"$info"; then
     team="$(sed -n 's/^TeamIdentifier=//p' <<<"$info")"
-    pass "Captae.app 用 Developer ID 签名（团队 ${team}），codesign --verify --deep --strict 通过"
+    pass "TraceFlow.app 用 Developer ID 签名（团队 ${team}），codesign --verify --deep --strict 通过"
     if grep -q 'flags=.*runtime' <<<"$info"; then pass "开着 hardened runtime"; else fail "没开 hardened runtime（公证要求开）"; fi
     ts="$(sed -n 's/^Timestamp=//p' <<<"$info")"
     if [[ -n "$ts" ]]; then pass "签名带 Apple 的时间戳（${ts}）"; else fail "签名没带时间戳（公证要求带）"; fi
@@ -208,13 +208,13 @@ if out="$(codesign --verify --deep --strict "$APP" 2>&1)"; then
     done < <(find "$C/MacOS" "$C/Resources" -type f -print0)
     if [[ -z "$other" ]]; then pass "包里 $nbin 个程序和库都是这个团队签的"; else fail "这些不是这个团队签的：$(cut -c 1-300 <<<"$other")"; fi
     if [[ -z "$noruntime" ]]; then pass "可执行文件都开着 hardened runtime"; else fail "这些可执行文件没开 hardened runtime：$(cut -c 1-300 <<<"$noruntime")"; fi
-    if xcrun stapler validate "$APP" >/dev/null 2>&1; then pass "公证结果钉在 Captae.app 上（没网时第一次打开也认）"; else fail "Captae.app 上没有钉公证结果"; fi
+    if xcrun stapler validate "$APP" >/dev/null 2>&1; then pass "公证结果钉在 TraceFlow.app 上（没网时第一次打开也认）"; else fail "TraceFlow.app 上没有钉公证结果"; fi
     dinfo="$(codesign -dvv "$DMG" 2>&1)"
     if grep -q '^Authority=Developer ID Application:' <<<"$dinfo"; then pass "dmg 本身也用 Developer ID 签了名"; else fail "dmg 本身没签名"; fi
     if xcrun stapler validate "$DMG" >/dev/null 2>&1; then pass "公证结果钉在 dmg 上"; else fail "dmg 上没有钉公证结果"; fi
     # 系统的判断（Gatekeeper）：从网上下载的 dmg 打开时、里面的 app 第一次打开时就是这么查的
     gk="$(spctl -a -t exec -vv "$APP" 2>&1)"
-    if grep -q "accepted" <<<"$gk" && grep -q "Notarized Developer ID" <<<"$gk"; then pass "Gatekeeper 对 Captae.app：accepted（Notarized Developer ID）"; else fail "Gatekeeper 不认 Captae.app：$(tr '\n' ' ' <<<"$gk")"; fi
+    if grep -q "accepted" <<<"$gk" && grep -q "Notarized Developer ID" <<<"$gk"; then pass "Gatekeeper 对 TraceFlow.app：accepted（Notarized Developer ID）"; else fail "Gatekeeper 不认 TraceFlow.app：$(tr '\n' ' ' <<<"$gk")"; fi
     gk="$(spctl -a -t open --context context:primary-signature -vv "$DMG" 2>&1)"
     if grep -q "accepted" <<<"$gk" && grep -q "Notarized Developer ID" <<<"$gk"; then pass "Gatekeeper 对 dmg：accepted（Notarized Developer ID）"; else fail "Gatekeeper 不认 dmg：$(tr '\n' ' ' <<<"$gk")"; fi
   else
@@ -222,7 +222,7 @@ if out="$(codesign --verify --deep --strict "$APP" 2>&1)"; then
     warn "只是本地签名、没有公证：从网上下载后第一次打开会被系统拦，要到「隐私与安全性」里点「仍要打开」（钥匙串里有 Developer ID 证书时 scripts/build-release.sh 会自动签名、公证）"
   fi
 else
-  fail "codesign --verify Captae.app 不过：${out##*: }。只有链接器给主程序加的临时签名、资源没有封进签名时就是这样；从网上下载后打开很可能被说成「已损坏」。在 tauri.release.conf.json 里设 bundle.macOS.signingIdentity 为 \"-\"（本地签名）可以封好"
+  fail "codesign --verify TraceFlow.app 不过：${out##*: }。只有链接器给主程序加的临时签名、资源没有封进签名时就是这样；从网上下载后打开很可能被说成「已损坏」。在 tauri.release.conf.json 里设 bundle.macOS.signingIdentity 为 \"-\"（本地签名）可以封好"
 fi
 
 # ---------- 4. 正式构建，没有演示数据 ----------
@@ -316,7 +316,7 @@ lay() { plutil -extract "$1" raw -o - "$DMG_SRC/layout.json" 2>/dev/null; }
 vol="$(diskutil info -plist "$MNT" 2>/dev/null | plutil -extract VolumeName raw -o - - 2>/dev/null)"
 if [[ "$vol" == TraceFlow ]]; then pass "卷名 TraceFlow（窗口标题）"; else fail "卷名是「${vol}」，应该是 TraceFlow"; fi
 visible="$(ls "$MNT" | tr '\n' ' ')"
-# 快捷方式的名字是英文 Applications（安装包窗口只有一种语言，用英文，docs/I18N.md 第 1 节）。ls 按名字排，它在 Captae.app 前面
+# 快捷方式的名字是英文 Applications（安装包窗口只有一种语言，用英文，docs/I18N.md 第 1 节）。ls 按名字排，它在 TraceFlow.app 前面
 if [[ "$visible" == "Applications $(basename "$APP") " ]]; then pass "窗口里只有 $(basename "$APP") 和 Applications 快捷方式"; else fail "窗口里的东西不对：$visible"; fi
 if [[ "$(readlink "$MNT/Applications")" == /Applications ]]; then pass "Applications 是指向 /Applications（「应用程序」文件夹）的快捷方式"; else fail "Applications 没有指向 /Applications"; fi
 # 背景图比内容区多出标题栏那么高（见 dmg/settings.py）
