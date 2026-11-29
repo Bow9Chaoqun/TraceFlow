@@ -890,8 +890,13 @@ impl Core {
         }
         let job = h.snapshot();
         // Session-bound TikTok media is read by the browser, never a stale signed CDN request.
-        let source = job.req.page_url.as_deref().unwrap_or(&job.url);
-        let browser_source = url::Url::parse(source).ok().filter(|u| u.scheme() == "https" && u.host_str().is_some_and(|h|h == "tiktok.com" || h.ends_with(".tiktok.com")) && u.path().contains("/video/"));
+        let browser_source = crate::web::tiktok_work_url(&job.url).or_else(||job.req.page_url.as_deref().and_then(crate::web::tiktok_work_url));
+        let stale_cdn = url::Url::parse(&job.url).ok().is_some_and(|u|u.host_str().is_some_and(|h|h.ends_with(".tiktok.com")) && u.path().starts_with("/video/tos/"));
+        if stale_cdn && browser_source.is_none() {
+            return Err(crate::errors::Failure::new(crate::errors::ErrorCode::Unsupported,
+                tr!("这是旧的 TikTok 临时媒体地址，缺少作品编号。请在浏览器打开具体作品，再从 TraceFlow 下载或复制作品链接重新添加"),
+                "STALE_TIKTOK_CDN_WITHOUT_WORK_ID").into());
+        }
         if let Some(source) = browser_source.filter(|_|self.extension_status().connected && !job.req.audio_only && job.req.preset.is_none() && job.req.format.as_deref().is_none_or(|f| f == "MP4" || f == "保持原格式")) {
             h.update(|j| { j.phase = Phase::Dl; j.speed = 0.0; });
             let paths = self.download_with_browser(source.as_str()).await?;

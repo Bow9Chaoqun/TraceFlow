@@ -1,5 +1,5 @@
 import { downloadLedger, connectDownloadLibrary } from './lib/download-ledger.js';
-import { createStandaloneDownloads } from './lib/standalone.js';
+import { createStandaloneDownloads, resolveTikTokWork } from './lib/standalone.js';
 import { downloadTraceCutWork } from './tracecut/background/service-worker.js';
 /* Captae 插件后台：
  * 1. 旁听网络请求，记下每个标签页里出现的视频、声音、大图和 M3U8（只看，不拦）
@@ -192,6 +192,27 @@ async function onMedia(tabId, url, c, length, contentType) {
   }
   let tab;
   try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  if (c.kind !== 'image' && ['tiktok.com','www.tiktok.com','m.tiktok.com'].includes(new URL(tab.url || 'https://invalid').hostname)) {
+    const work = await resolveTikTokWork(tab,() => chrome.tabs.sendMessage(tabId,{type:'GET_PAGE_DATE'}).catch(() => null));
+    // A signed CDN URL is not a reusable task. Wait until the visible work is identified.
+    if (!work) return;
+    const added = await withTab(tabId,t => {
+      const existing = t.items.find(item => item.src === 'page' && item.url === work.url);
+      if (existing) return existing;
+      t.url = tab.url;
+      t.items = t.items.filter(item => item.kind === 'image');
+      const item = pageItem(work.url,work.title,'TikTok');
+      t.items.unshift(item);
+      return item;
+    });
+    if (added) {
+      badge(tabId);
+      chrome.tabs.sendMessage(tabId,{t:'items-changed'}).catch(() => {});
+      await langReady;
+      native('sniffed',{item:toSniffed(added,{...tab,url:work.url})}).catch(() => {});
+    }
+    return;
+  }
   const added = await withTab(tabId, t => {
     if (!t.url) { t.url = tab.url; t.title = tab.title; }
     const clean = url.split('#')[0];

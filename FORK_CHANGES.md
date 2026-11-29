@@ -86,10 +86,15 @@ Root causes confirmed in source and live browser testing:
 
 Validation for this version:
 
-- `cargo test -p captae-core --lib`: 288 passed; one account-dependent test excluded from the regular suite.
+- `cargo test -p captae-core --lib`: 290 passed; one account-dependent test excluded from the regular suite.
 - `cargo test -p captae-core codex::tests::local_codex_can_read_images_and_return_json -- --ignored`: passed with the local signed-in account; correctly identified a red image and returned JSON.
-- `node --test scripts/test-extension.mjs scripts/test-tracecut.mjs scripts/test-standalone.mjs scripts/test-download-ledger.mjs`: 23 passed.
+- `node --test scripts/test-extension.mjs scripts/test-tracecut.mjs scripts/test-standalone.mjs scripts/test-download-ledger.mjs`: 26 passed.
 - Desktop typecheck, production and extension builds, all extension JS syntax checks, strict eight-language dictionary checks, package checks and signed-update verification passed.
 - Live Chrome background-link download of the supplied TikTok video succeeded: 576×1024, audio + video, 19.3 seconds, 1,727,722 bytes. Its persistent receipt was visible as waiting for the desktop app. A second live in-page TikTok download also completed.
 
 Limits: genuine login, CAPTCHA and private-content requirements remain. The live browser success above is not a claim that every site or every 403 is fixed. Only Apple Silicon macOS binaries are published here; Windows cross-check and Linux runtime remain unverified in this environment. The package is locally signed, without Apple notarisation. UI typography intentionally follows the desktop's Geist family despite the generic design detector's font-popularity warning.
+
+
+### Follow-up: feed and profile sniffing
+
+A live audit of the installed 0.3.1 queue found eight failed CDN jobs whose page URLs were TikTok home, explore or author profiles. They contained no recoverable work ID. Discovery now asks the visible player for a matching work URL and ID, replaces raw CDN entries with that single work, and forwards the canonical work page to the desktop. Stale or mismatching metadata is rejected. Desktop routing prefers the job's canonical URL even if its originating tab was a profile/feed page. Legacy raw-CDN-only jobs fail with an explicit request to add the actual work link, instead of repeating an unexplained 403. This cannot reconstruct missing historical work IDs. The profile/feed and legacy-job regression tests passed.

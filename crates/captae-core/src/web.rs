@@ -29,6 +29,20 @@ pub fn incoming(paths: &Paths) -> PathBuf {
     paths.data.join("incoming")
 }
 
+pub fn tiktok_work_url(raw: &str) -> Option<url::Url> {
+    let mut url = url::Url::parse(raw).ok()?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some()
+        || !matches!(url.host_str(),Some("tiktok.com" | "www.tiktok.com" | "m.tiktok.com")) {return None;}
+    let parts: Vec<_> = url.path().trim_end_matches('/').split('/').filter(|s|!s.is_empty()).collect();
+    let id = match parts.as_slice() {
+        ["video",id] => *id,
+        [user,"video",id] if user.starts_with('@') => *id,
+        _ => return None,
+    };
+    if id.is_empty() || !id.bytes().all(|c|c.is_ascii_digit()) {return None;}
+    url.set_query(None);url.set_fragment(None);Some(url)
+}
+
 #[derive(Clone)]
 struct BrowserWork {
     root: PathBuf,
@@ -744,7 +758,11 @@ mod tests {
         core.patch_settings(&serde_json::json!({"ffmpegPath":ff,"autoUpdate":false})).unwrap();
         core.note_extension(Some("0.3.2".into()),Some("chrome".into()));
         let url = "https://www.tiktok.com/@author/video/7712823127293709590";
-        let job = core.add(crate::AddRequest {url:"https://v16-webapp-prime.tiktok.com/video/tos/expired.mp4".into(),page_url:Some(url.into()), ..Default::default()}).unwrap();
+        for request in [
+            crate::AddRequest {url:"https://v16-webapp-prime.tiktok.com/video/tos/expired.mp4".into(),page_url:Some(url.into()), ..Default::default()},
+            crate::AddRequest {url:url.into(),page_url:Some("https://www.tiktok.com/@author".into()), ..Default::default()},
+        ] {
+        let job = core.add(request).unwrap();
         let request = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop { let request = core.poll_browser_work(&serde_json::json!({})); if request["token"].is_string() {break request;} tokio::time::sleep(std::time::Duration::from_millis(10)).await; }
         }).await.unwrap();
@@ -758,6 +776,26 @@ mod tests {
         assert_eq!(done.state,crate::JobState::Done);
         assert_eq!(done.asset_id,asset["id"].as_i64());
         assert_eq!(core.lib.count().unwrap(),1);
+        }
+    }
+
+    #[test]
+    fn tiktok_work_identity_rejects_cdn_and_profile_urls() {
+        for url in ["https://www.tiktok.com/@a/video/123?tracking=1","https://www.tiktok.com/video/123"] {
+            let parsed = tiktok_work_url(url).unwrap(); assert!(parsed.query().is_none());
+        }
+        for url in ["https://v16-webapp-prime.tiktok.com/video/tos/123", "https://www.tiktok.com/@a", "https://www.tiktok.com/explore", "https://www.tiktok.com.evil.example/@a/video/123"] {assert!(tiktok_work_url(url).is_none());}
+    }
+
+    #[tokio::test]
+    async fn legacy_tiktok_cdn_task_requires_a_real_work_link() {
+        let d = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options {paths:Paths::portable(d.path()),sidecar_dir:None,restore:false}).await.unwrap();
+        let job = core.add(crate::AddRequest {url:"https://v16-webapp-prime.tiktok.com/video/tos/expired.mp4".into(),page_url:Some("https://www.tiktok.com/explore".into()), ..Default::default()}).unwrap();
+        let failed = tokio::time::timeout(std::time::Duration::from_secs(5),core.wait(job.id)).await.unwrap().unwrap();
+        assert_eq!(failed.state,crate::JobState::Failed);
+        assert_eq!(failed.fail.as_ref().unwrap().code,crate::errors::ErrorCode::Unsupported);
+        assert!(failed.fail.as_ref().unwrap().raw.contains("STALE_TIKTOK_CDN"));
     }
 
     #[test]

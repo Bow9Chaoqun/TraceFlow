@@ -370,7 +370,7 @@ async function downloadTikTokWork(url, sourceTabId, videoUrl) {
   const matchingTab = openTabs.find(tab => FBIGParser.extractTargetId(tab.url) === id);
   const canonical = new URL(url);
   const hasWorkLink = canonical.protocol === 'https:' &&
-    /^\/@[^/]+\/video\/(\d+)\/?$/.exec(canonical.pathname)?.[1] === id;
+    /^\/(?:@[^/]+\/)?video\/(\d+)\/?$/.exec(canonical.pathname)?.[1] === id;
   let tab = source || matchingTab;
   let createdTab;
   try {

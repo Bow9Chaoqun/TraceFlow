@@ -354,5 +354,6 @@
   },
   "正在下载字幕…": "Téléchargement des sous-titres…",
   "正在翻译字幕…": "Traduction des sous-titres…",
-  "正在保存字幕…": "Enregistrement des sous-titres…"
+  "正在保存字幕…": "Enregistrement des sous-titres…",
+  "这是旧的 TikTok 临时媒体地址，缺少作品编号。请在浏览器打开具体作品，再从 TraceFlow 下载或复制作品链接重新添加": "Cette tâche contient une ancienne URL temporaire TikTok sans identifiant de vidéo. Ouvrez la vidéo dans le navigateur, puis téléchargez-la avec TraceFlow ou ajoutez à nouveau le lien de sa page."
 }

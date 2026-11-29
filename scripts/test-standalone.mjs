@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createStandaloneDownloads} from '../extension/lib/standalone.js';
+import {createStandaloneDownloads,canonicalTikTokWork,resolveTikTokWork} from '../extension/lib/standalone.js';
 await import('../extension/tracecut/shared/parser.js');
 function harness(items=[]) {
   const calls=[];
@@ -28,4 +28,23 @@ test('plain file links never start the app and local-file URLs are rejected',asy
 test('branding translates templates without changing interpolated file paths',async()=>{
   const {tAny,setLang}=await import('../extension/lib/i18n.js');await setLang('zh-CN');
   assert.equal(tAny('在 Captae 里打开 {path}',{path:'/Users/test/Captae/video.mp4'}),'在 TraceFlow 里打开 /Users/test/Captae/video.mp4');
+});
+
+test('TikTok feed and profile discovery exports a visible work, never its signed CDN', async () => {
+  const url='https://www.tiktok.com/@author/video/7712823127293709590';
+  for(const page of ['https://www.tiktok.com/','https://www.tiktok.com/explore','https://www.tiktok.com/@author']) {
+    const result=await resolveTikTokWork({url:page,title:'TikTok'},async()=>({ok:true,activeWorkId:'7712823127293709590',result:{url:url+'/?tracking=1',targetId:'7712823127293709590'}}));
+    assert.equal(result.url,url);
+  }
+  assert.equal(canonicalTikTokWork('https://www.tiktok.com/video/7712823127293709590'),'https://www.tiktok.com/video/7712823127293709590');
+});
+test('TikTok discovery rejects stale metadata and waits for a real player identity', async () => {
+  const tab={url:'https://www.tiktok.com/explore'};
+  assert.equal(await resolveTikTokWork(tab,async()=>null),null);
+  assert.equal(await resolveTikTokWork(tab,async()=>({ok:true,activeWorkId:'222',result:{url:'https://www.tiktok.com/@a/video/111',targetId:'111'}})),null);
+  for(const url of ['https://v16-webapp-prime.tiktok.com/video/tos/expired/','https://www.tiktok.com/@author','https://www.tiktok.com/explore','https://www.tiktok.com.evil.example/@a/video/123','http://www.tiktok.com/@a/video/123','https://name:password@www.tiktok.com/@a/video/123']) assert.equal(canonicalTikTokWork(url),null);
+});
+test('direct TikTok work discovery does not depend on feed metadata', async () => {
+  const url='https://www.tiktok.com/@a/video/123';
+  assert.equal((await resolveTikTokWork({url},async()=>assert.fail('should use canonical work'))).url,url);
 });

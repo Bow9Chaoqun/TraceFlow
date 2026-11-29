@@ -1413,7 +1413,8 @@
             imageUrls: res.imageUrls || cachedMedia?.imageUrls || null
           }
         : null;
-      sendResponse({ ok: Boolean(enriched), result: enriched, url: location.href });
+      const activeWorkId = FBIGParser.detectPlatform(location.href) === 'tiktok' ? detectActiveTikTokContext()?.id : null;
+      sendResponse({ ok: Boolean(enriched), result: enriched, url: location.href, activeWorkId });
       return false;
     }
 

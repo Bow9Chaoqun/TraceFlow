@@ -1,3 +1,23 @@
+export function canonicalTikTokWork(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !['tiktok.com','www.tiktok.com','m.tiktok.com'].includes(url.hostname)) return null;
+    if (!/^\/(?:@[^/]+\/)?video\/\d+\/?$/.test(url.pathname)) return null;
+    url.search = ''; url.hash = ''; url.pathname = url.pathname.replace(/\/$/,'');
+    return url.href;
+  } catch { return null; }
+}
+
+// Feed/profile pages have no work ID in their URL; only the visible player's identity is usable.
+export async function resolveTikTokWork(tab, readPage) {
+  const direct = canonicalTikTokWork(tab.url);
+  if (direct) return {url:direct,title:tab.title};
+  const page = await readPage();
+  const url = canonicalTikTokWork(page?.result?.url);
+  if (!page?.ok || !url || !page.activeWorkId || String(page.result.targetId) !== String(page.activeWorkId) || !url.endsWith('/'+page.activeWorkId)) return null;
+  return {url,title:page.result.title || tab.title};
+}
+
 // Browser-only downloads never query the native host. Merging/extraction is an explicit fallback.
 export function createStandaloneDownloads({ getTab, getTabInfo, browserDownload, workDownload, nativeDownload, detectPlatform }) {
   const supported = new Set(['douyin','kuaishou','xiaohongshu','tiktok','instagram','facebook','x']);
