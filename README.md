@@ -69,7 +69,7 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 
 ## 下载
 
-到 [Releases](https://github.com/sol1560/Captae/releases/latest) 下载最新版：macOS（Apple Silicon）的 `.dmg`、Windows 10 / 11（x64）的 `-setup.exe`、Linux（x86_64）的 `.deb` 和 `.AppImage`。
+到 [Releases](https://github.com/Bow9Chaoqun/TraceFlow/releases/latest) 下载最新版：macOS（Apple Silicon）的 `.dmg`、Windows 10 / 11（x64）的 `-setup.exe`、Linux（x86_64）的 `.deb` 和 `.AppImage`。
 同一个页面上有每个文件的 SHA256，以及附带的 GPL 程序（FFmpeg、aria2、yt-dlp）的源码包。
 
 界面有 8 种语言（简体中文、English、繁體中文、日本語、한국어、Deutsch、Español、Français）。简体中文以外的都是 AI 翻译的，还没请母语的人看过，
@@ -105,7 +105,7 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 
 - 0.3.0 起 Captae 能在应用里更新自己：每天向 GitHub 查一次有没有新版本（只查版本号，不发送任何个人信息）。有新版本时在后台下载、核对签名，
   侧栏会出现「更新到 x.y.z」，点「重新打开」就是新版；不点的话，下次退出 Captae 时装上。「设置 › 关于 Captae」里能手动检查更新，也能关掉「自动更新 Captae」（关掉以后照样每天查，只是要你自己点「下载并更新」）。
-- **0.2.0 不会自己更新**：从 [Releases](https://github.com/sol1560/Captae/releases/latest) 手动下载、装一次 0.3.0 或更新的版本，之后就能在应用里更新了。
+- **0.2.0 不会自己更新**：从 [Releases](https://github.com/Bow9Chaoqun/TraceFlow/releases/latest) 手动下载、装一次 0.3.0 或更新的版本，之后就能在应用里更新了。
 - macOS：要把 Captae 拖进「应用程序」文件夹再打开（在磁盘映像里直接打开的不能自动更新）。不是管理员的账号更新时系统会要管理员密码。
 - Windows：更新时会运行新版的安装程序，只显示一个进度条，装完自动打开。
 - Linux：deb 版点「重新打开」时系统会要密码（`pkexec`），所以退出时不自动装；AppImage 版直接换掉那个 `.AppImage` 文件（它所在的文件夹要能写）。

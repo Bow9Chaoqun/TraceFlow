@@ -69,7 +69,7 @@ On that page you can turn off AI access entirely or turn off individual tools. O
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/sol1560/Captae/releases/latest): the `.dmg` for macOS (Apple Silicon), the `-setup.exe` for Windows 10 / 11 (x64), and the `.deb` and `.AppImage` for Linux (x86_64).
+Get the latest version from [Releases](https://github.com/Bow9Chaoqun/TraceFlow/releases/latest): the `.dmg` for macOS (Apple Silicon), the `-setup.exe` for Windows 10 / 11 (x64), and the `.deb` and `.AppImage` for Linux (x86_64).
 The same page lists the SHA256 of each file and has the source archives of the bundled GPL programs (FFmpeg, aria2, yt-dlp).
 
 The interface comes in 8 languages (简体中文, English, 繁體中文, 日本語, 한국어, Deutsch, Español, Français). Everything other than Simplified Chinese was translated by AI and hasn't been reviewed by native speakers yet.
@@ -105,7 +105,7 @@ If something reads awkwardly, Issues and PRs are welcome (how to write translati
 
 - From 0.3.0, Captae updates itself: once a day it asks GitHub whether there's a new version (it only checks the version number and sends no personal information). When there is one, it downloads it in the background and checks its signature,
   and “Update to x.y.z” appears in the sidebar. Click “Relaunch” to switch to the new version; if you don't, it's installed the next time you quit Captae. In Settings › About Captae you can check for updates by hand or turn off “Update Captae automatically” (it still checks every day, but you click “Download and update” yourself).
-- **0.2.0 doesn't update itself**: download and install 0.3.0 or later once from [Releases](https://github.com/sol1560/Captae/releases/latest), and in-app updates work from then on.
+- **0.2.0 doesn't update itself**: download and install 0.3.0 or later once from [Releases](https://github.com/Bow9Chaoqun/TraceFlow/releases/latest), and in-app updates work from then on.
 - macOS: drag Captae into Applications and open it from there (a copy opened straight from the disk image can't update itself). Accounts that aren't administrators are asked for an administrator password when updating.
 - Windows: updating runs the new installer, which only shows a progress bar and opens Captae when it's done.
 - Linux: the deb version asks for your password (`pkexec`) when you click “Relaunch”, so it isn't installed automatically when you quit; the AppImage version replaces the `.AppImage` file itself (its folder needs to be writable).

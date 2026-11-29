@@ -15,7 +15,7 @@
       "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "publisher": "Captae contributors",
-    "homepage": "https://github.com/sol1560/Captae",
+    "homepage": "https://github.com/Bow9Chaoqun/TraceFlow",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper",

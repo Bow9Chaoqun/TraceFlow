@@ -72,9 +72,9 @@ struct SettingsView: View {
       Section {
         LabeledContent("版本", value: appVersion)
         NavigationLink("开源许可", value: Route.about)
-        Link(destination: URL(string: "https://github.com/sol1560/Captae")!) {
+        Link(destination: URL(string: "https://github.com/Bow9Chaoqun/TraceFlow")!) {
           LabeledContent("源代码") {
-            Text(verbatim: "github.com/sol1560/Captae").font(.cpMono(13, relativeTo: .footnote))
+            Text(verbatim: "github.com/Bow9Chaoqun/TraceFlow").font(.cpMono(13, relativeTo: .footnote))
           }
         }
       } header: {

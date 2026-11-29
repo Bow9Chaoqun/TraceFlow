@@ -377,7 +377,7 @@
           h('li', { text: tr('打开一次 Captae，它会自己连上这个浏览器。') })),
         h('small', { text: tr('已经装了还连不上：在 Captae 的「浏览器插件」页点「修复」。') })),
       h('div', { class: 'cx-foot' }, btn(tr('好的'), () => dockOut(el)),
-        btn(tr('下载 Captae'), () => window.open('https://github.com/sol1560/Captae/releases/latest', '_blank', 'noopener')), again));
+        btn(tr('下载 Captae'), () => window.open('https://github.com/Bow9Chaoqun/TraceFlow/releases/latest', '_blank', 'noopener')), again));
     dockIn(el);
     focusIfKey(again);
     return el;

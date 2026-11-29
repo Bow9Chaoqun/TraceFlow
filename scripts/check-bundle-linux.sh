@@ -251,7 +251,7 @@ check_tree() {
   if [[ "$marks" == "$want_mark " ]]; then pass "桌面端记着安装方式 ${label}（${want_mark}），更新时找对的包"; else fail "桌面端里的安装方式标记是 ${marks:-没有}，应该是 ${want_mark}（更新会找错包）"; fi
   want_pub="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$ROOT/apps/desktop/src-tauri/tauri.conf.json" 2>/dev/null)"
   if [[ -n "$want_pub" ]] && grep -qF -- "$want_pub" <<<"$main_strs"; then pass "桌面端里的更新公钥和 tauri.conf.json 一致"; else fail "桌面端里没有 tauri.conf.json 里的更新公钥"; fi
-  if grep -qF "https://github.com/sol1560/Captae/releases/latest/download/latest.json" <<<"$main_strs"; then pass "更新地址是 GitHub 上的正式地址"; else fail "桌面端里没有正式的更新地址"; fi
+  if grep -qF "https://github.com/Bow9Chaoqun/TraceFlow/releases/latest/download/latest.json" <<<"$main_strs"; then pass "更新地址是 GitHub 上的正式地址"; else fail "桌面端里没有正式的更新地址"; fi
   ytv="$L/yt-dlp/version.txt"
   if [[ -f "$ytv" && "$(tr -d '[:space:]' <"$ytv")" == "$want_ytdlp" ]]; then pass "自带的 yt-dlp 旁边记着版本 ${want_ytdlp}（version.txt）"; else fail "自带的 yt-dlp 旁边没有 version.txt，或者版本不是 ${want_ytdlp}"; fi
 }

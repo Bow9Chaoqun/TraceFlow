@@ -2,6 +2,13 @@
 
 Based on [Captae v0.3.0](https://github.com/sol1560/Captae/tree/v0.3.0), under the original AGPL-3.0-or-later license.
 
+## 0.4.1 — repository navigation
+
+- Manual release notes/download links, browser-extension install links, the product website, Windows/Linux package metadata and the iOS source-code entry now point to `Bow9Chaoqun/TraceFlow`.
+- Release-signing defaults and Windows/Linux update-channel checks use the same fork; generated release notes follow the selected repository.
+- A repository-link regression check covers product entry points and the built extension popup. Upstream attribution and third-party source/license references remain intact.
+- Existing React UI and download/library/AI behavior are unchanged. The abandoned SwiftUI reconstruction is not included.
+
 ## Changes
 
 - TikTok's in-page download button can read the current video's player/rehydration media in the browser session, following the approach in the user-supplied TraceCut 2.0.3 extension. It does not re-request the TikTok work page through yt-dlp when usable browser media is available.

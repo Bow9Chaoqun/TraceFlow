@@ -20,7 +20,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REPO="${CAPTAE_REPO:-sol1560/Captae}"
+REPO="${CAPTAE_REPO:-Bow9Chaoqun/TraceFlow}"
 TAG="${1:?用法：release-sign-updates.sh <标签> [--run <编号>] [--no-upload] [--base-url <地址>]}"
 shift
 RUN=""
@@ -105,9 +105,9 @@ for f in "$WIN_PKG" "$DEB_PKG" "$APPIMAGE_PKG"; do
 done
 
 # ---------- 4. latest.json ----------
-python3 -I - "$DIR" "$VER" "$TAG" "$BASE" "$MAC_PKG" "$WIN_PKG" "$APPIMAGE_PKG" "$DEB_PKG" <<'PY'
+python3 -I - "$DIR" "$VER" "$TAG" "$BASE" "$MAC_PKG" "$WIN_PKG" "$APPIMAGE_PKG" "$DEB_PKG" "$REPO" <<'PY'
 import datetime, json, os, sys
-d, ver, tag, base, mac, win, appimage, deb = sys.argv[1:]
+d, ver, tag, base, mac, win, appimage, deb, repo = sys.argv[1:]
 plats = {
     "darwin-aarch64-app": mac,
     "windows-x86_64-nsis": win,
@@ -116,7 +116,7 @@ plats = {
 }
 out = {
     "version": ver,
-    "notes": f"Captae {ver}: https://github.com/sol1560/Captae/releases/tag/{tag}",
+    "notes": f"TraceFlow {ver}: https://github.com/{repo}/releases/tag/{tag}",
     "pub_date": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
     "platforms": {},
 }
