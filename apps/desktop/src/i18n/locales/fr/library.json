@@ -471,5 +471,40 @@
   "都分好类了": "Tout est classé",
   "没有未分类的素材": "Aucun élément sans catégorie",
   "这个分类里还没有素材": "Rien dans cette catégorie pour l’instant",
-  "在素材详情里可以把素材放进这个分类": "Vous pouvez y placer des éléments depuis leurs détails"
+  "在素材详情里可以把素材放进这个分类": "Vous pouvez y placer des éléments depuis leurs détails",
+  "文件缺失": "Fichier manquant",
+  "只看文件缺失": "Afficher uniquement les fichiers manquants",
+  "清理失效素材…": "Nettoyer les médias manquants…",
+  "清理失效素材": "Nettoyer les médias manquants",
+  "清理失效项": "Nettoyer les éléments manquants",
+  "仅处理选中的缺失素材": "Uniquement les éléments sélectionnés sans fichier",
+  "处理当前筛选下的全部缺失素材，包含尚未加载的项目": "Tous les éléments manquants correspondant aux filtres, même ceux non chargés",
+  "清理{n}项": {
+    "one": "Nettoyer {n} élément",
+    "other": "Nettoyer {n} éléments"
+  },
+  "正在检查文件…": "Vérification des fichiers…",
+  "已移除{n}条失效记录": {
+    "one": "{n} entrée sans fichier supprimée",
+    "other": "{n} entrées sans fichier supprimées"
+  },
+  "已清理{n}张缓存封面": {
+    "one": "{n} couverture en cache nettoyée",
+    "other": "{n} couvertures en cache nettoyées"
+  },
+  "{n}项已恢复、不可访问或已被移除，已跳过": {
+    "one": "{n} élément restauré, inaccessible ou déjà supprimé ignoré",
+    "other": "{n} éléments restaurés, inaccessibles ou déjà supprimés ignorés"
+  },
+  "{n}张缓存封面未能清理，记录已移除": {
+    "one": "Impossible de nettoyer {n} couverture ; son entrée a été supprimée",
+    "other": "Impossible de nettoyer {n} couvertures ; leurs entrées ont été supprimées"
+  },
+  "将移除{n}条记录及其缓存封面，此操作无法撤销。正常文件和仍在使用的封面会保留。": {
+    "one": "Cette action supprime définitivement {n} entrée et sa couverture en cache. Les fichiers existants et les couvertures utilisées sont conservés.",
+    "other": "Cette action supprime définitivement {n} entrées et leurs couvertures en cache. Les fichiers existants et les couvertures utilisées sont conservés."
+  },
+  "没有需要清理的失效素材": "Aucun média manquant à nettoyer",
+  "如果文件被移走或磁盘未连接，请先恢复路径或连接磁盘。": "Si les fichiers ont été déplacés ou un disque déconnecté, restaurez les chemins ou connectez le disque au préalable.",
+  "还有{n}项": "{n} éléments supplémentaires"
 }

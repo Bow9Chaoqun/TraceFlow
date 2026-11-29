@@ -468,5 +468,40 @@
   "都分好类了": "Todo está clasificado",
   "没有未分类的素材": "No hay elementos sin categoría",
   "这个分类里还没有素材": "Aún no hay nada en esta categoría",
-  "在素材详情里可以把素材放进这个分类": "Puedes mover elementos aquí desde sus detalles"
+  "在素材详情里可以把素材放进这个分类": "Puedes mover elementos aquí desde sus detalles",
+  "文件缺失": "Archivo ausente",
+  "只看文件缺失": "Mostrar solo archivos ausentes",
+  "清理失效素材…": "Limpiar medios ausentes…",
+  "清理失效素材": "Limpiar medios ausentes",
+  "清理失效项": "Limpiar elementos ausentes",
+  "仅处理选中的缺失素材": "Solo los elementos seleccionados sin archivo",
+  "处理当前筛选下的全部缺失素材，包含尚未加载的项目": "Todos los elementos ausentes con los filtros actuales, incluidos los aún no cargados",
+  "清理{n}项": {
+    "one": "Limpiar {n} elemento",
+    "other": "Limpiar {n} elementos"
+  },
+  "正在检查文件…": "Comprobando archivos…",
+  "已移除{n}条失效记录": {
+    "one": "Se eliminó {n} registro sin archivo",
+    "other": "Se eliminaron {n} registros sin archivo"
+  },
+  "已清理{n}张缓存封面": {
+    "one": "Se limpió {n} portada en caché",
+    "other": "Se limpiaron {n} portadas en caché"
+  },
+  "{n}项已恢复、不可访问或已被移除，已跳过": {
+    "one": "Se omitió {n} elemento restaurado, inaccesible o ya eliminado",
+    "other": "Se omitieron {n} elementos restaurados, inaccesibles o ya eliminados"
+  },
+  "{n}张缓存封面未能清理，记录已移除": {
+    "one": "No se pudo limpiar {n} portada; su registro se eliminó",
+    "other": "No se pudieron limpiar {n} portadas; sus registros se eliminaron"
+  },
+  "将移除{n}条记录及其缓存封面，此操作无法撤销。正常文件和仍在使用的封面会保留。": {
+    "one": "Se eliminará {n} registro y su portada en caché. No se puede deshacer. Se conservarán los archivos existentes y las portadas en uso.",
+    "other": "Se eliminarán {n} registros y sus portadas en caché. No se puede deshacer. Se conservarán los archivos existentes y las portadas en uso."
+  },
+  "没有需要清理的失效素材": "No hay medios ausentes que limpiar",
+  "如果文件被移走或磁盘未连接，请先恢复路径或连接磁盘。": "Si moviste los archivos o desconectaste un disco, restaura sus rutas o conecta el disco primero.",
+  "还有{n}项": "{n} elementos más"
 }

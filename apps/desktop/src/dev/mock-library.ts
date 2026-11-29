@@ -676,6 +676,7 @@ export const libraryHandlers: Record<string, MockHandler> = {
     startDemoTask(ctx);
     const all = [...lib(ctx).values()];
     let L = all;
+    if (q.missing) L = L.filter((a) => !a.exists);
     // web：插件存的网页和复刻的整站一起（和 library.rs 一样）
     if (q.kind) L = L.filter((a) => (q.kind === "web" ? a.type === "page" || a.type === "site" : a.type === q.kind));
     if (q.site) L = L.filter((a) => a.src.toLowerCase() === String(q.site).toLowerCase());
@@ -706,6 +707,17 @@ export const libraryHandlers: Record<string, MockHandler> = {
     else if (add && !a.tags.includes(add)) a.tags = [...a.tags, add];
     ctx.emit({ type: "library" });
     return [...a.tags];
+  },
+  library_cleanup_missing: ({ ids }, ctx) => {
+    let removed = 0, skipped = 0, covers = 0;
+    for (const id of new Set<number>(ids)) {
+      const a = lib(ctx).get(id);
+      if (!a || a.exists) { skipped++; continue; }
+      if (a.thumb) covers++;
+      lib(ctx).delete(id); removed++;
+    }
+    ctx.emit({ type: "library" });
+    return { removed, skipped, covers, cover_errors: 0 };
   },
   library_remove: ({ id }, ctx) => {
     need(ctx, id);

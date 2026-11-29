@@ -29,6 +29,7 @@ import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Topbar } from "@/shell/Topbar";
 import { moveToTrash, openFile, removeFromLibrary, TRASH, trash, useOps } from "./library/act";
 import { BatchBar } from "./library/Batch";
+import { CleanupDialog, type CleanupScope } from "./library/Cleanup";
 import { fetchAsset, knownAsset, useHidden, useLibrary } from "./library/data";
 import { Detail } from "./library/Detail";
 import { GridSkeleton, Tile } from "./library/Grid";
@@ -36,7 +37,7 @@ import { assetMenu, type Tool } from "./library/menu";
 import { clearAiTags, fileRest } from "./library/categories";
 import { OrganizeDialog, type OrganizeMode } from "./library/Organize";
 import { openSettingsAt } from "@/shell/actions";
-import { anyFilter, DAYS, emptyText, extraFilters, filterLabel, gridColumns, isMedia, NO_FILTERS, siteKeyOf, type Asset, type Filters, type KindFilter } from "./library/model";
+import { anyFilter, DAYS, emptyText, extraFilters, filterLabel, gridColumns, isMedia, NO_FILTERS, queryOf, siteKeyOf, type Asset, type Filters, type KindFilter } from "./library/model";
 import "./library/library.css";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
@@ -69,6 +70,7 @@ export function Library() {
   const [kbdPick, setKbdPick] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [trashing, setTrashing] = useState<Asset | null>(null);
+  const [cleanup, setCleanup] = useState<CleanupScope | null>(null);
   /** 「用 AI 整理」/「管理分类」弹窗 */
   const [org, setOrg] = useState<OrganizeMode | null>(null);
   const lastOrg = useRef<OrganizeMode>("organize");
@@ -81,6 +83,7 @@ export function Library() {
   const colRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const cleanupReturn = useRef<HTMLButtonElement>(null);
   /** Shift 点选的起点 */
   const anchor = useRef<number | null>(null);
   /** 选中以后要滚到它（跳转过来的）；scrollTick 让同一页里再跳一次时也会滚 */
@@ -449,7 +452,9 @@ export function Library() {
           { label: t("未分类"), description: t("{n}项", { n: uncategorized }), divider: true, checked: filters.cat === "none", onSelect: () => setF({ cat: "none" }) },
         ],
       });
-    if (extraFilters(filters)) L.push({ label: t("清除筛选"), icon: Cancel01Icon, divider: true, onSelect: () => setF({ site: "", days: 0, tag: "" }) });
+    L.push({ label: t("只看文件缺失"), checked: !!filters.missing, divider: true, onSelect: () => setF({ missing: !filters.missing }) });
+    L.push({ label: t("清理失效素材…"), onSelect: () => setCleanup({ query: queryOf(filters, 0, 1000) }) });
+    if (extraFilters(filters)) L.push({ label: t("清除筛选"), icon: Cancel01Icon, divider: true, onSelect: () => setF({ site: "", days: 0, tag: "", missing: false }) });
     return L;
   }, [lib.sites, lib.tags, filters, cats, uncategorized, catTitle]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -508,7 +513,7 @@ export function Library() {
             aria-label={t("筛选素材")}
             items={filterItems}
             trigger={({ triggerProps }) => (
-              <Button variant="ghost" size="sm" className="lib-filter" data-on={extraFilters(filters) || undefined} iconRight={<Icon icon={ArrowDown01Icon} size={14} />} {...triggerProps}>
+              <Button ref={cleanupReturn} variant="ghost" size="sm" className="lib-filter" data-on={extraFilters(filters) || undefined} iconRight={<Icon icon={ArrowDown01Icon} size={14} />} {...triggerProps}>
                 {filterLabel(filters)}
               </Button>
             )}
@@ -662,7 +667,7 @@ export function Library() {
           )}
         </div>
         <div className="lib-batch-wrap">
-          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} />}</AnimatePresence>
+          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} onCleanup={() => setCleanup({ selected: pickedAssets })} />}</AnimatePresence>
         </div>
       </div>
 
@@ -692,6 +697,7 @@ export function Library() {
       )}
 
       <OrganizeDialog open={!!org} mode={org ?? lastOrg.current} onClose={() => setOrg(null)} onMode={setOrg} />
+      {cleanup && <CleanupDialog scope={cleanup} onClose={() => { setCleanup(null); requestAnimationFrame(() => cleanupReturn.current?.focus()); }} onDone={() => { clearPicks(); void lib.reload(); }} />}
 
       <AlertDialog
         className="cp"

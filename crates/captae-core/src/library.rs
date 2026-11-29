@@ -146,6 +146,8 @@ pub struct NewAsset {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Query {
+    /// Only paths confirmed absent by the filesystem; check before pagination.
+    pub missing: bool,
     /// 关键词：标题、简介、标签、来源、字幕文字（AI 助手常写成 keyword / query，也认）
     #[serde(alias = "keyword", alias = "query")]
     pub q: Option<String>,
@@ -211,6 +213,14 @@ pub fn human_size(b: u64) -> String {
 
 pub struct Library {
     db: Mutex<Connection>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct CleanupResult {
+    pub removed: u64,
+    pub skipped: u64,
+    pub covers: u64,
+    pub cover_errors: u64,
 }
 
 impl Library {
@@ -345,6 +355,55 @@ impl Library {
         db.execute("DELETE FROM assets WHERE id = ?1", [id])?;
         db.execute("DELETE FROM assets_fts WHERE rowid = ?1", [id])?;
         Ok(())
+    }
+
+    /// Explicit IDs from the confirmation preview only. Never delete originals.
+    pub fn cleanup_missing(&self, ids: &[i64], thumbs: &Path) -> Result<CleanupResult> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let mut result = CleanupResult::default();
+        let mut covers = HashSet::new();
+        for id in ids.iter().copied().collect::<HashSet<_>>() {
+            let row: Option<(String, Option<String>)> = tx.query_row("SELECT path, thumb FROM assets WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+            let Some((path, thumb)) = row else { result.skipped += 1; continue; };
+            // Permission errors, inaccessible paths and restored files are retained.
+            if !matches!(Path::new(&path).try_exists(), Ok(false)) { result.skipped += 1; continue; }
+            tx.execute("DELETE FROM assets WHERE id = ?1", [id])?;
+            tx.execute("DELETE FROM assets_fts WHERE rowid = ?1", [id])?;
+            if let Some(t) = thumb { covers.insert(PathBuf::from(t)); }
+            result.removed += 1;
+        }
+        // Keep any cover still used as another asset's thumbnail or original.
+        let mut protected = HashSet::new();
+        let mut st = tx.prepare("SELECT path, thumb FROM assets")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+        for row in rows {
+            let (path, thumb) = row?;
+            for p in std::iter::once(path).chain(thumb) {
+                if let Ok(p) = std::fs::canonicalize(p) { protected.insert(p); }
+            }
+        }
+        drop(st);
+        tx.commit()?;
+        let root = std::fs::canonicalize(thumbs).ok();
+        for path in covers {
+            let resolved = match std::fs::canonicalize(&path) {
+                Ok(p) => p,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => { result.cover_errors += 1; continue; }
+            };
+            if protected.contains(&resolved) { continue; }
+            // No external covers, parent traversal, or symlink escapes.
+            if !path.starts_with(thumbs) || root.as_ref().is_none_or(|r| !resolved.starts_with(r)) {
+                continue;
+            }
+            match std::fs::remove_file(&path) {
+                Ok(()) => result.covers += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(_) => result.cover_errors += 1,
+            }
+        }
+        Ok(result)
     }
 
     fn ai_tags_of(db: &Connection, id: i64) -> Result<Vec<String>> {
@@ -486,6 +545,22 @@ impl Library {
         if let Some(name) = q.category.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             sql.push_str(" AND a.category_id IN (SELECT id FROM categories WHERE lower(name) = lower(?))");
             args.push(Box::new(name.to_string()));
+        }
+        if q.missing {
+            let mut st = db.prepare(&format!("SELECT a.id, a.path{sql} ORDER BY a.created_at DESC, a.id DESC"))?;
+            let rows = st.query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+            let mut ids = vec![];
+            for row in rows {
+                let (id, path) = row?;
+                if matches!(Path::new(&path).try_exists(), Ok(false)) { ids.push(id); }
+            }
+            let total = ids.len() as u64;
+            let mut st = db.prepare("SELECT * FROM assets WHERE id = ?1")?;
+            let mut items = vec![];
+            for id in ids.into_iter().skip(q.offset.unwrap_or(0) as usize).take(q.limit.unwrap_or(200).min(1000) as usize) {
+                items.push(st.query_row([id], |r| Self::row(&db, r))?);
+            }
+            return Ok((items, total));
         }
         let total: u64 = {
             let mut st = db.prepare(&format!("SELECT count(*){sql}"))?;
@@ -858,6 +933,79 @@ impl Tx<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_filter_before_pagination() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let present = dir.path().join("present.mp4");
+        std::fs::write(&present, b"video").unwrap();
+        for (title, path) in [("missing first", dir.path().join("a.mp4")), ("present", present), ("missing last", dir.path().join("b.mp4"))] {
+            l.add(&NewAsset { title: title.into(), kind: "video".into(), path, ..Default::default() }).unwrap();
+        }
+        let q: Query = serde_json::from_value(serde_json::json!({"missing":true,"limit":1,"offset":1})).unwrap();
+        let (rows, total) = l.query(&q).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].exists);
+        let (all, n) = l.query(&Query::default()).unwrap();
+        assert_eq!(n, 3); assert_eq!(all.len(), 3);
+    }
+    #[test]
+    fn cleanup_missing_rechecks_paths_and_preserves_shared_and_external_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        let thumbs = dir.path().join("thumbs"); std::fs::create_dir(&thumbs).unwrap();
+        let l = Library::memory().unwrap();
+        let cover = thumbs.join("gone.jpg"); let shared = thumbs.join("shared.jpg"); let outside = dir.path().join("external.jpg");
+        for p in [&cover, &shared, &outside] { std::fs::write(p, b"cover").unwrap(); }
+        let add = |name: &str, thumb: Option<&Path>| l.add(&NewAsset { kind: "video".into(), title: name.into(), path: dir.path().join(name), thumb: thumb.map(Path::to_path_buf), ..Default::default() }).unwrap();
+        let gone = add("gone.mp4", Some(&cover));
+        let sharing = add("sharing.mp4", Some(&shared));
+        let external = add("external.mp4", Some(&outside));
+        let restored = add("restored.mp4", Some(&shared));
+        // It was missing at preview time, but has returned before confirmation.
+        std::fs::write(dir.path().join("restored.mp4"), b"original").unwrap();
+        let r = l.cleanup_missing(&[gone, gone, sharing, external, restored, 999], &thumbs).unwrap();
+        assert_eq!((r.removed, r.skipped, r.covers, r.cover_errors), (3, 2, 1, 0));
+        assert!(!cover.exists()); assert!(shared.exists()); assert!(outside.exists());
+        assert!(l.get(restored).unwrap().unwrap().exists);
+        assert_eq!(std::fs::read(dir.path().join("restored.mp4")).unwrap(), b"original");
+        assert_eq!(l.count().unwrap(), 1);
+        assert_eq!(l.query(&Query { q: Some("gone".into()), ..Default::default() }).unwrap().1, 0);
+        assert_eq!(l.cleanup_missing(&[gone], &thumbs).unwrap().skipped, 1);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_missing_does_not_follow_cover_symlink_escape() {
+        let dir = tempfile::tempdir().unwrap(); let thumbs = dir.path().join("thumbs"); std::fs::create_dir(&thumbs).unwrap();
+        let outside = dir.path().join("original.jpg"); std::fs::write(&outside, b"keep").unwrap();
+        let link = thumbs.join("link.jpg"); std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let l = Library::memory().unwrap();
+        let id = l.add(&NewAsset { path: dir.path().join("absent.mp4"), thumb: Some(link.clone()), ..Default::default() }).unwrap();
+        assert_eq!(l.cleanup_missing(&[id], &thumbs).unwrap().covers, 0);
+        assert!(link.exists()); assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_missing_keeps_filesystem_errors_and_reports_cover_failures() {
+        let dir = tempfile::tempdir().unwrap(); let l = Library::memory().unwrap();
+        let loop_path = dir.path().join("loop"); std::os::unix::fs::symlink(&loop_path, &loop_path).unwrap();
+        let id = l.add(&NewAsset { path: loop_path, ..Default::default() }).unwrap();
+        assert_eq!(l.query(&Query { missing:true, ..Default::default() }).unwrap().1, 0);
+        assert_eq!(l.cleanup_missing(&[id], dir.path()).unwrap().skipped, 1);
+        let cover = dir.path().join("cover-directory"); std::fs::create_dir(&cover).unwrap();
+        let missing = l.add(&NewAsset { path: dir.path().join("gone.mp4"), thumb: Some(cover.clone()), ..Default::default() }).unwrap();
+        let r = l.cleanup_missing(&[missing], dir.path()).unwrap();
+        assert_eq!((r.removed,r.covers,r.cover_errors), (1,0,1)); assert!(cover.is_dir());
+    }
+    #[test]
+    fn cleanup_missing_rolls_back_records_and_covers_on_database_failure() {
+        let dir = tempfile::tempdir().unwrap(); let l = Library::memory().unwrap();
+        let cover = dir.path().join("cover.jpg"); std::fs::write(&cover,b"keep").unwrap();
+        let id = l.add(&NewAsset { path: dir.path().join("gone.mp4"), thumb: Some(cover.clone()), ..Default::default() }).unwrap();
+        l.db.lock().unwrap().execute_batch("CREATE TRIGGER refuse_delete BEFORE DELETE ON assets BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;").unwrap();
+        assert!(l.cleanup_missing(&[id], dir.path()).is_err());
+        assert_eq!(l.count().unwrap(),1); assert!(cover.exists());
+    }
     fn lib() -> Library {
         let l = Library::memory().unwrap();
         let a = |title: &str, kind: &str, site: &str, path: &str, tags: &[&str]| NewAsset {

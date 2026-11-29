@@ -421,6 +421,7 @@ async fn probe(State(r): St, body: Bytes) -> Response {
 async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejection::QueryRejection>) -> Response {
     let Ok(Query(q)) = q else { return bad(tr!("请求的格式不对")) };
     let query = captae_core::library::Query {
+        missing: false,
         q: q.q,
         kind: q.kind,
         site: q.site,

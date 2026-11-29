@@ -465,5 +465,40 @@
   "都分好类了": "Alles ist eingeordnet",
   "没有未分类的素材": "Keine Objekte ohne Kategorie",
   "这个分类里还没有素材": "Noch nichts in dieser Kategorie",
-  "在素材详情里可以把素材放进这个分类": "In den Objektdetails kannst du Objekte hierher verschieben"
+  "在素材详情里可以把素材放进这个分类": "In den Objektdetails kannst du Objekte hierher verschieben",
+  "文件缺失": "Datei fehlt",
+  "只看文件缺失": "Nur fehlende Dateien anzeigen",
+  "清理失效素材…": "Fehlende Medien bereinigen…",
+  "清理失效素材": "Fehlende Medien bereinigen",
+  "清理失效项": "Fehlende Einträge bereinigen",
+  "仅处理选中的缺失素材": "Nur ausgewählte Einträge mit fehlenden Dateien",
+  "处理当前筛选下的全部缺失素材，包含尚未加载的项目": "Alle fehlenden Einträge der aktuellen Filter, auch noch nicht geladene",
+  "清理{n}项": {
+    "one": "{n} Eintrag bereinigen",
+    "other": "{n} Einträge bereinigen"
+  },
+  "正在检查文件…": "Dateien werden geprüft…",
+  "已移除{n}条失效记录": {
+    "one": "{n} verwaisten Eintrag entfernt",
+    "other": "{n} verwaiste Einträge entfernt"
+  },
+  "已清理{n}张缓存封面": {
+    "one": "{n} zwischengespeichertes Cover bereinigt",
+    "other": "{n} zwischengespeicherte Cover bereinigt"
+  },
+  "{n}项已恢复、不可访问或已被移除，已跳过": {
+    "one": "{n} wiederhergestellten, unzugänglichen oder bereits entfernten Eintrag übersprungen",
+    "other": "{n} wiederhergestellte, unzugängliche oder bereits entfernte Einträge übersprungen"
+  },
+  "{n}张缓存封面未能清理，记录已移除": {
+    "one": "{n} Cover konnte nicht bereinigt werden; der Eintrag wurde entfernt",
+    "other": "{n} Cover konnten nicht bereinigt werden; die Einträge wurden entfernt"
+  },
+  "将移除{n}条记录及其缓存封面，此操作无法撤销。正常文件和仍在使用的封面会保留。": {
+    "one": "Dies entfernt {n} Eintrag und sein zwischengespeichertes Cover unwiderruflich. Vorhandene Dateien und weiterhin verwendete Cover bleiben erhalten.",
+    "other": "Dies entfernt {n} Einträge und ihre zwischengespeicherten Cover unwiderruflich. Vorhandene Dateien und weiterhin verwendete Cover bleiben erhalten."
+  },
+  "没有需要清理的失效素材": "Keine fehlenden Medien zu bereinigen",
+  "如果文件被移走或磁盘未连接，请先恢复路径或连接磁盘。": "Bei verschobenen Dateien oder getrennten Laufwerken zuerst die Pfade wiederherstellen oder das Laufwerk verbinden.",
+  "还有{n}项": "{n} weitere Einträge"
 }

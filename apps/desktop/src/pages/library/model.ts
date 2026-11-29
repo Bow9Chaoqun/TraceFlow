@@ -75,7 +75,7 @@ export type NewFile = { path: string; assetId: number };
 /** web：网页和整站（后端按 page、site 两种一起查） */
 export type KindFilter = "" | "video" | "audio" | "image" | "web";
 /** cat：按分类筛，"" 不筛、"none" 未分类、或分类 id（字符串） */
-export type Filters = { kind: KindFilter; site: string; days: 0 | 1 | 7 | 30; tag: string; q: string; cat: string };
+export type Filters = { kind: KindFilter; site: string; days: 0 | 1 | 7 | 30; tag: string; q: string; cat: string; missing?: boolean };
 export const NO_FILTERS: Filters = { kind: "", site: "", days: 0, tag: "", q: "", cat: "" };
 
 /** 一页多少条：和旧界面一样 60，往下滚到底附近再要下一页 */
@@ -85,6 +85,7 @@ export const PAGE = 60;
 export function queryOf(f: Filters, offset: number, limit: number): Record<string, unknown> {
   const q: Record<string, unknown> = { limit, offset };
   if (f.kind) q.kind = f.kind;
+  if (f.missing) q.missing = true;
   if (f.site) q.site = f.site;
   if (f.days) q.days = f.days;
   if (f.tag) q.tags = [f.tag];
@@ -95,8 +96,8 @@ export function queryOf(f: Filters, offset: number, limit: number): Record<strin
 }
 
 /** 除了类型以外还筛了什么（类型在分段控件上已经看得见） */
-export const extraFilters = (f: Filters) => !!(f.site || f.days || f.tag);
-export const anyFilter = (f: Filters) => !!(f.kind || f.site || f.days || f.tag || f.cat || f.q.trim());
+export const extraFilters = (f: Filters) => !!(f.site || f.days || f.tag || f.missing);
+export const anyFilter = (f: Filters) => !!(f.kind || extraFilters(f) || f.cat || f.q.trim());
 
 /** 时间筛选的几档；label 是原文，显示时 t(label)。「今天」加了说明：lib/format.ts 的「今天」嵌在句子里（英文小写），这里是单独的选项 */
 export const DAYS: { v: Filters["days"]; label: Key }[] = [
@@ -109,7 +110,7 @@ export const DAYS: { v: Filters["days"]; label: Key }[] = [
 /** 「筛选」按钮上的字：没筛就是「筛选」，筛了就写出筛了什么（来源存的是中文原文，显示时翻译） */
 export function filterLabel(f: Filters): string {
   const day = f.days ? DAYS.find((d) => d.v === f.days)?.label : undefined;
-  const parts = [f.site ? tAny(f.site) : "", day ? t(day) : "", f.tag ? `#${f.tag}` : ""].filter(Boolean);
+  const parts = [f.missing ? t("文件缺失") : "", f.site ? tAny(f.site) : "", day ? t(day) : "", f.tag ? `#${f.tag}` : ""].filter(Boolean);
   if (!parts.length) return t("筛选");
   return parts.length > 2 ? t("{first} 等 {n} 项", { first: parts[0], n: parts.length }) : parts.join(" · ");
 }

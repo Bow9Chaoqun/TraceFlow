@@ -19,7 +19,7 @@ import { concat, convertMany, tagMany } from "./act";
 import { setCategoryMany } from "./categories";
 import { concatable, concatInfo, needMp4, type Asset } from "./model";
 
-export function BatchBar({ picked, tags, onClear, onDone }: { picked: Asset[]; tags: [string, number][]; onClear: () => void; onDone: () => void }) {
+export function BatchBar({ picked, tags, onClear, onDone, onCleanup }: { picked: Asset[]; tags: [string, number][]; onClear: () => void; onDone: () => void; onCleanup: () => void }) {
   const reduce = useReducedMotion();
   const cats = useApp((s) => s.categories);
   const [catOpen, setCatOpen] = useState(false);
@@ -89,6 +89,7 @@ export function BatchBar({ picked, tags, onClear, onDone }: { picked: Asset[]; t
           />
         )}
         <span className="sep" aria-hidden />
+        {picked.some((a) => !a.exists) && <Button size="sm" variant="ghost" onClick={onCleanup}>{t("清理失效项")}</Button>}
         <Button size="sm" variant="secondary" className="cp-pill" onClick={onClear}>
           {t("完成")}
         </Button>

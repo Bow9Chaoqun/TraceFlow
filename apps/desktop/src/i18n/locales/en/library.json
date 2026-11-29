@@ -465,5 +465,40 @@
   "都分好类了": "Everything is filed",
   "没有未分类的素材": "No uncategorized items",
   "这个分类里还没有素材": "Nothing in this category yet",
-  "在素材详情里可以把素材放进这个分类": "You can move items here from their details"
+  "在素材详情里可以把素材放进这个分类": "You can move items here from their details",
+  "文件缺失": "Missing files",
+  "只看文件缺失": "Show missing files only",
+  "清理失效素材…": "Clean up missing media…",
+  "清理失效素材": "Clean up missing media",
+  "清理失效项": "Clean up missing items",
+  "仅处理选中的缺失素材": "Only selected items with missing files",
+  "处理当前筛选下的全部缺失素材，包含尚未加载的项目": "All missing items matching the current filters, including items not loaded yet",
+  "清理{n}项": {
+    "one": "Clean up {n} item",
+    "other": "Clean up {n} items"
+  },
+  "正在检查文件…": "Checking files…",
+  "已移除{n}条失效记录": {
+    "one": "Removed {n} missing record",
+    "other": "Removed {n} missing records"
+  },
+  "已清理{n}张缓存封面": {
+    "one": "Cleaned up {n} cached cover",
+    "other": "Cleaned up {n} cached covers"
+  },
+  "{n}项已恢复、不可访问或已被移除，已跳过": {
+    "one": "Skipped {n} item that was restored, inaccessible or already removed",
+    "other": "Skipped {n} items that were restored, inaccessible or already removed"
+  },
+  "{n}张缓存封面未能清理，记录已移除": {
+    "one": "Could not clean up {n} cached cover; its record was removed",
+    "other": "Could not clean up {n} cached covers; their records were removed"
+  },
+  "将移除{n}条记录及其缓存封面，此操作无法撤销。正常文件和仍在使用的封面会保留。": {
+    "one": "This removes {n} record and its cached cover and cannot be undone. Existing files and covers still in use are kept.",
+    "other": "This removes {n} records and their cached covers and cannot be undone. Existing files and covers still in use are kept."
+  },
+  "没有需要清理的失效素材": "No missing media to clean up",
+  "如果文件被移走或磁盘未连接，请先恢复路径或连接磁盘。": "If files were moved or a disk is disconnected, restore their paths or connect the disk first.",
+  "还有{n}项": "{n} more items"
 }

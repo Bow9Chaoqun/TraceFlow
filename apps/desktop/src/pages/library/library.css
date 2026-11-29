@@ -997,3 +997,13 @@
   color: var(--ink-3);
   overflow-wrap: anywhere;
 }
+.lib-cleanup-list {
+  margin: 16px 0 0;
+  padding-inline-start: 20px;
+  max-block-size: 180px;
+  overflow: auto;
+}
+.lib-cleanup-list li {
+  margin-block: 6px;
+  overflow-wrap: anywhere;
+}

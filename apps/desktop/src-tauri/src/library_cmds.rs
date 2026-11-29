@@ -47,6 +47,14 @@ pub fn library_remove(app: State<App>, id: i64) -> R<()> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn library_cleanup_missing(app: State<'_, App>, ids: Vec<i64>) -> R<captae_core::library::CleanupResult> {
+    let core = app.core.clone();
+    let result = tokio::task::spawn_blocking(move || core.lib.cleanup_missing(&ids, &core.paths.thumbs)).await.map_err(e)?.map_err(e)?;
+    app.core.emit_library();
+    Ok(result)
+}
+
 /// 把文件移到废纸篓，再从素材库里去掉
 #[tauri::command]
 pub async fn library_trash(app: State<'_, App>, id: i64) -> R<()> {
