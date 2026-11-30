@@ -1382,8 +1382,10 @@
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'GET_DOUYIN_GALLERY') {
       if (!mediaCache.has(message.id)) scanInitialScripts();
-      const images = mediaCache.get(message.id)?.imageUrls;
-      sendResponse(images?.length ? { id: message.id, images, title: mediaCache.get(message.id).workTitle, published: idCache.get(message.id)?.unix } : null);
+      const cached = mediaCache.get(message.id);
+      const images = cached?.imageUrls;
+      const video = cached?.videoUrl;
+      sendResponse(images?.length || video ? { id: message.id, images, video, title: cached.workTitle, published: idCache.get(message.id)?.unix } : null);
       return false;
     }
     if (message?.type === 'GET_PROFILE_WORK') {

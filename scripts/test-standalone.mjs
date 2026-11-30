@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createStandaloneDownloads,mediaFilename,canonicalTikTokWork,resolveTikTokWork} from '../extension/lib/standalone.js';
 await import('../extension/tracecut/shared/parser.js');
-function harness(items=[]) {
+function harness(items=[], page='https://example.com/page') {
   const calls=[];
-  const controller=createStandaloneDownloads({getTab:async()=>({url:'https://example.com/page',items}),getTabInfo:async()=>({url:'https://example.com/page'}),browserDownload:async value=>{calls.push(['browser',value]);return 42;},workDownload:async url=>{calls.push(['work',url]);return {ok:true};},nativeDownload:async(id,url)=>{calls.push(['native',url]);return {id:1};},detectPlatform:FBIGParser.detectPlatform});
+  const controller=createStandaloneDownloads({getTab:async()=>({url:page,items}),getTabInfo:async()=>({url:page}),browserDownload:async value=>{calls.push(['browser',value]);return 42;},workDownload:async url=>{calls.push(['work',url]);return {ok:true};},nativeDownload:async(id,url)=>{calls.push(['native',url]);return {id:1};},detectPlatform:FBIGParser.detectPlatform});
   return {controller,calls};
 }
 test('all seven supported work links use browser adapters with no native app call',async()=>{
@@ -57,4 +57,11 @@ test('video filenames preserve the caption and bound UTF-8 bytes safely', () => 
   const filename = mediaFilename('中文😀'.repeat(200),'fallback');
   assert.ok(new TextEncoder().encode(filename).length <= 184);
   assert.ok(!filename.includes('\ufffd'));
+});
+
+test('Douyin profile modal downloads the identified work instead of an unnamed CDN file', async () => {
+  const page='https://www.douyin.com/user/self?modal_id=7710621298266831333';
+  const {controller,calls}=harness([{id:'one',url:'https://v95.365yg.com/opaque',src:'sniff',kind:'video'}],page);
+  await controller.item('one',1);
+  assert.deepEqual(calls,[['work','https://www.douyin.com/video/7710621298266831333']]);
 });

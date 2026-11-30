@@ -68,6 +68,8 @@ test('share-page browser download checks CDN and actual media bytes', async () =
     const completed = await downloadTraceCutWork('https://www.kuaishou.com/short-video/fixture123', 1);
     assert.equal(completed.ok, true);
     assert.equal(completed.label, '已保存');
+    assert.equal(completed.title, 'Fixture');
+    assert.equal(Object.values(records.traceflow_downloads).at(-1).title, 'Fixture');
     await assert.rejects(downloadTraceCutWork('https://example.com/video', 1), /单条/);
     assert.equal(downloads.at(-1).url, 'https://cdn.yximgs.com/fixture.mp4');
     assert.match(downloads.at(-1).filename, /^Fixture_.*\.mp4$/);
@@ -102,4 +104,32 @@ test('TikTok readiness uses the matching hydration item and stops at visible ver
     globalThis.location.pathname='/404';
     assert.equal((await prepareTikTokFile('123',null,true)).errorCode,'unavailable');
   } finally {globalThis.document=oldDoc;globalThis.location=oldLocation;}
+});
+
+test('Douyin video uses only matching cached work metadata and carries caption into the library receipt', async () => {
+  const oldFetch=globalThis.fetch, oldQuery=chrome.tabs.query, oldSend=chrome.tabs.sendMessage;
+  const id='7710621298266831333', caption='冬天也不能放弃锻炼 #生活';
+  const bytes=new Uint8Array([0,0,0,24,102,116,121,112,105,115,111,109,0,0,0,0,105,115,111,109,109,112,52,50]);
+  chrome.tabs.query=async()=>[{id:7}];
+  chrome.tabs.sendMessage=async(tab,message)=>message.type==='GET_DOUYIN_GALLERY' ? {id:message.id,title:caption,video:'https://v95.365yg.com/fixture',published:1795910400}:undefined;
+  globalThis.fetch=async url=>{
+    assert.equal(new URL(url).hostname,'v95.365yg.com','matching page metadata avoids an unnecessary share-page request');
+    return {ok:true,url,body:new Response(bytes).body};
+  };
+  try {
+    const result=await downloadTraceCutWork('https://www.douyin.com/video/'+id,7);
+    assert.equal(result.title,caption);
+    assert.match(downloads.at(-1).filename,/^冬天也不能放弃锻炼 #生活_.*\.mp4$/);
+    const receipt=records.traceflow_downloads[downloads.length];
+    assert.equal(receipt.title,caption);
+    assert.equal(receipt.url,'https://www.douyin.com/video/'+id);
+    chrome.tabs.sendMessage=async()=>({id:'999',title:'Wrong work',video:'https://v95.365yg.com/wrong'});
+    globalThis.fetch=async url=>{
+      assert.notEqual(url,'https://v95.365yg.com/wrong');
+      throw new Error('fixture unavailable');
+    };
+    const count=downloads.length;
+    await assert.rejects(downloadTraceCutWork('https://www.douyin.com/video/'+id,7));
+    assert.equal(downloads.length,count,'stale work metadata must never be downloaded');
+  } finally { globalThis.fetch=oldFetch;chrome.tabs.query=oldQuery;chrome.tabs.sendMessage=oldSend; }
 });

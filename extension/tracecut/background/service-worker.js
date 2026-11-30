@@ -265,7 +265,7 @@ async function findPageGallery(url, tabId) {
   for (const tab of tabs) {
     try {
       const gallery = await chrome.tabs.sendMessage(tab.id, { type: 'GET_DOUYIN_GALLERY', id });
-      if (gallery?.id === id && gallery.images?.length) return gallery;
+      if (gallery?.id === id && (gallery.images?.length || gallery.video)) return gallery;
     } catch {
       // The page may have closed or may not have the content script yet.
     }
@@ -280,8 +280,8 @@ async function downloadLocalWork(rawUrl, tabId, published, skip = []) {
     return { ok: false, label: '请输入抖音、快手或小红书作品链接' };
   }
   try {
-    await PlatformMedia.download(url, tabId, published, skip, downloads);
-    return { ok: true, downloads };
+    const work = await PlatformMedia.download(url, tabId, published, skip, downloads);
+    return { ok: true, downloads, title: work.title };
   } catch (error) {
     const label = error.message || '无法读取平台媒体';
     return { ok: false, label, downloads };
@@ -653,7 +653,7 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
   }
   if (!result?.ok) throw new Error(result?.label || result?.error || '下载失败');
   const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
-  await Promise.all(ids.map(id => downloadLedger.remember(id,{url})));
+  await Promise.all(ids.map(id => downloadLedger.remember(id,{url,title:result.title || ''})));
   const complete = await trackPageDownload(result, {url,progressId:crypto.randomUUID()}, tabId);
   if (!complete?.ok) throw new Error(complete?.label || '下载失败');
   return complete;

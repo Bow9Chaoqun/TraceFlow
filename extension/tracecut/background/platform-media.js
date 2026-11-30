@@ -55,6 +55,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) =>
     if (!id) throw new Error('抖音链接没有作品编号');
     const gallery = await findPageGallery('https://www.douyin.com/note/'+id,tabId);
     if (gallery?.images?.length) return {title:gallery.title, time:gallery.published || Number(BigInt(id)>>32n), images:gallery.images};
+    if (gallery?.video) return {title:gallery.title, time:gallery.published || Number(BigInt(id)>>32n), video:gallery.video};
     const api = 'https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/?aweme_ids=%5B'+id+'%5D';
     let work;
     for (const suffix of ['', '&request_source=200']) {
@@ -191,6 +192,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) =>
         throw error;
       }
     }
+    return {title:work.title || ''};
   }
   return {download, request, suffix};
 };
