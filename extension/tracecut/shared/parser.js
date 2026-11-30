@@ -436,6 +436,25 @@
     yield* videoDates;
   }
 
+  // Profile cards need dates even when the response does not include a playable URL.
+  function* instagramWorkDates(text) {
+    const stack = parseJsonBlocksFromText(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      if (node.__typename === 'Comment') continue;
+      let id = node.code || node.shortcode;
+      let stamp = Number(node.taken_at ?? node.taken_at_timestamp);
+      if (['SocialMediaPosting', 'ImageObject', 'VideoObject'].includes(node['@type']) &&
+          detectPlatform(node.url) === 'instagram' && isVideoOrPostUrl(node.url)) {
+        id = extractTargetId(node.url);
+        stamp = parseIsoToUnix(node.datePublished) ?? parseIsoToUnix(node.uploadDate);
+      }
+      if (typeof id === 'string' && /^[\w-]{5,}$/.test(id) && isValidUnixSeconds(stamp)) yield [id, stamp];
+    }
+  }
+
   function metaWorkDate(text, platform, targetId) {
     if (!targetId) return null;
     if (platform === 'facebook') {
@@ -1559,6 +1578,7 @@
     metaWorkDate,
     metaVideoPlayCounts,
     facebookWorkDates,
+    instagramWorkDates,
     extractAllIdTimestamps,
     extractStructuredTikTokItems,
     extractMediaFromHtml,

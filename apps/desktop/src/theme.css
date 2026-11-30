@@ -2813,3 +2813,8 @@ button {
   color: var(--ink-3);
   font-weight: 400;
 }
+
+.cp-completed-note { margin: 12px 22px 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.cp-dstatus { margin: 12px 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+
+.cp-stats .cp-library-state { color: var(--ink-2); }

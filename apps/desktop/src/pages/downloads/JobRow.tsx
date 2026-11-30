@@ -21,6 +21,7 @@ import { jobAction, setVariant } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { Countdown, Elapsed, Icon, IconSwap, ProgressBar, SiteIcon, Swap, Thumb, TipIcon } from "@/parts";
 import { cancelLogin, copyWithToast, pickEntries } from "@/shell/actions";
+import { hasDownloadFile } from "@/lib/download-inventory";
 import { retried, revealJob, rowMenu, runFail, stopRecording } from "./act";
 import { errorText, etaOf, failInfo, isHls, probeSince, progress, recBusy, recLimit, segCount, tickOf, untitled, variantName, type View } from "./model";
 
@@ -84,7 +85,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
       exit={{ opacity: 0, scale: reduce ? 1 : 0.95, transition: EXIT }}
       transition={ROW_SPRING}
     >
-      <Thumb src={j.thumb} dur={j.dur} site={j.plat ?? j.url} />
+      <Thumb src={j.thumb} dur={j.dur} site={j.plat ?? j.url} audio={j.audio} />
       <div className="cp-job-body">
         <div className="cp-job-title" title={noTitle ? j.url : j.title}>
           {noTitle ? j.src : j.title}
@@ -106,6 +107,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
               </>
             )
           )}
+          {j.audio && <><span>·</span><span>{t("音频轨道")}</span></>}
           {j.from && (
             <>
               <span>·</span>
@@ -252,13 +254,17 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
       return (
         <div className="cp-block cp-stats">
           {j.rec?.interrupted ? <span className="warn">{t("录制被中断，录到的已保存")}</span> : <span className="ok">{j.rec?.full ? t("录满设定的时长，自动停止") : t("已完成")}</span>}
+          {j.libraryStatus === "removed" && <span className="cp-library-state">{t("素材已移除")}</span>}
+          {j.libraryStatus === "missing" && <span className="cp-library-state">{t("文件缺失")}</span>}
+          {j.libraryStatus === "untracked" && <span className="cp-library-state">{t("未关联素材")}</span>}
+          {j.libraryStatus === "ready" && <span className="cp-library-state">{t("已入库")}</span>}
           {j.rec?.secs != null && <span>{t("录了{time}", { time: clock(j.rec.secs) })}</span>}
           {j.size > 0 && <span>{mb(j.size)}</span>}
           {/* j.when 是后端按当时的语言写好的（旧任务没有 doneAt 时用） */}
           <span>{whenLabel(j.doneAt, j.when ?? "")}</span>
-          <button className="cp-link" onClick={() => revealJob(j)}>
+          {hasDownloadFile(j) && <button className="cp-link" onClick={() => revealJob(j)}>
             {t(REVEAL)}
-          </button>
+          </button>}
         </div>
       );
   }

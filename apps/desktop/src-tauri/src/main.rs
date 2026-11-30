@@ -198,6 +198,9 @@ fn take_sniffed(app: State<App>, url: String) {
 }
 
 #[tauri::command]
+fn jobs_snapshot(app: State<App>) -> Vec<Job> { app.core.jobs() }
+
+#[tauri::command]
 fn library_count(app: State<App>) -> R<u64> {
     app.core.lib.count().map_err(e)
 }
@@ -869,7 +872,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
     }
     let handler = typed(tauri::generate_handler![
             iterlay_cmds::iterlay_connect, iterlay_cmds::iterlay_local_assets, iterlay_cmds::iterlay_board_items, iterlay_cmds::iterlay_send, iterlay_cmds::iterlay_import, iterlay_cmds::iterlay_generate, iterlay_cmds::iterlay_task,
-            boot, set_settings, set_presets, preset_check, take_sniffed, library_count, add_job, job_action, set_variant, pause_all, resume_all,
+            boot, set_settings, set_presets, preset_check, take_sniffed, library_count, jobs_snapshot, add_job, job_action, set_variant, pause_all, resume_all,
             reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, save_dir_label, window_ctl, library_query, library_tags,
             task_convert, task_subtitle, task_trim, js_log, deps_status, open_url, install_whisper, extension_path, extension_install_help,
             library_tools_cmds::library_workspace_task_id, library_tools_cmds::library_document, library_tools_cmds::library_save_document, library_tools_cmds::library_duplicates, library_tools_cmds::library_relink_preview, library_tools_cmds::library_relink_commit, library_tools_cmds::library_content_search, library_tools_cmds::library_index, library_tools_cmds::library_export_package,

@@ -280,5 +280,13 @@
   "渠道设置": "Channel settings",
   "正在检查…": "Checking…",
   "关键词按所选平台搜索，网址自动识别读取。": "Keywords search the selected platform; links are detected and read automatically.",
-  "搜索内容，发现素材": "Search content, discover media"
+  "搜索内容，发现素材": "Search content, discover media",
+  "完成记录 {n} · 对应在库素材 {assets}": "Completed records {n} · Linked library items {assets}",
+  "下载记录包含重复下载和已移除素材，素材库还包含单独导入的文件。": "Download history includes repeat downloads and removed items. The library also includes files imported separately.",
+  "素材已移除": "Removed from library",
+  "文件缺失": "Missing files",
+  "未关联素材": "No linked library item",
+  "已入库": "In library",
+  "音频轨道": "Audio track",
+  "只移除下载记录，不删除文件或素材": "Only download history is removed; files and library items are not deleted."
 }

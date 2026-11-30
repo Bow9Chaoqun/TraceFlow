@@ -68,13 +68,17 @@ export function SiteIcon({ site, size = 13 }: { site?: string | null; size?: num
 /* ---------------- 缩略图 ---------------- */
 
 /** 封面：有图显示图（读到封面时 opacity + 3px 模糊淡入 0.3s，配方 j3）；没有图显示站点图标 */
-export function Thumb({ src, dur, site, className = "cp-thumb" }: { src?: string | null; dur?: string; site?: string | null; className?: string }) {
+export function Thumb({ src, dur, site, audio = false, className = "cp-thumb" }: { src?: string | null; dur?: string; site?: string | null; audio?: boolean; className?: string }) {
   const url = fileSrc(src);
   if (!url) {
     const ico = siteIconOf(site);
     return (
       <div className={`${className} is-empty`}>
-        {ico ? (
+        {audio ? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+            <path d="M9 18V5l11-2v13M9 8l11-2" /><ellipse cx="6" cy="18" rx="3" ry="2.5" /><ellipse cx="17" cy="16" rx="3" ry="2.5" />
+          </svg>
+        ) : ico ? (
           <img src={ico} alt="" />
         ) : (
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>

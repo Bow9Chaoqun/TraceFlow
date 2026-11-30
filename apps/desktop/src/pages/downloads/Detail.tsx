@@ -17,6 +17,7 @@ import { addJob, jobAction, setVariant, useApp } from "@/lib/store";
 import type { Job, SegState, Settings } from "@/lib/types";
 import { Collapse, Elapsed, FileIcon, Icon, IconSwap, ProgressBar, StepTimeline, Thumb, TipIcon } from "@/parts";
 import { copyWithToast } from "@/shell/actions";
+import { hasLinkedLibraryAsset, hasDownloadFile } from "@/lib/download-inventory";
 import { removeJob, revealJob, runFail, stopRecording } from "./act";
 import { errorText, etaOf, failInfo, formatPair, isHls, logText, progress, recBusy, recLimit, saveDirOf, segCount, stepIndex, stepsOf, untitled, variantName, variantNote, type View } from "./model";
 
@@ -42,12 +43,14 @@ export function Detail({ job: j, view, onAskCancel, onClose, instant }: { job: J
             <TipIcon size="sm" variant="secondary" icon={Cancel01Icon} label={t("关上详情")} onClick={onClose} />
           </div>
         )}
-        <Thumb className="cp-preview" src={j.thumb} dur={j.dur} site={j.plat ?? j.url} />
+        <Thumb className="cp-preview" src={j.thumb} dur={j.dur} site={j.plat ?? j.url} audio={j.audio} />
         <div className="cp-dtitle">{untitled(j) ? (view === "probe" ? t("还没读到标题") : j.src) : j.title}</div>
         <button className="cp-dsrc" title={t("在浏览器里打开")} onClick={() => openUrl(j.url).catch(() => undefined)}>
           {j.src}
         </button>
         {j.playlist && <PlaylistNote url={j.playlist.url} count={j.playlist.count} index={j.playlist.index} />}
+        {j.libraryStatus === "removed" && <p className="cp-dstatus">{t("素材已移除")}</p>}
+        {j.libraryStatus === "missing" && <p className="cp-dstatus">{t("文件缺失")}</p>}
         <Actions j={j} view={view} onAskCancel={onAskCancel} />
 
         <Section id="steps" title={t("进行到哪一步")}>
@@ -118,16 +121,16 @@ function Actions({ j, view, onAskCancel }: { j: Job; view: View; onAskCancel: (j
   if (j.state === "done")
     return (
       <div className="cp-dactions">
-        {j.assetId != null && (
+        {hasLinkedLibraryAsset(j) && (
           <Button size="sm" className="cp-pill" onClick={() => go("library", { asset: j.assetId! })}>
             {t("在素材库查看")}
           </Button>
         )}
-        <Button size="sm" variant="secondary" className="cp-pill" icon={<Icon icon={Folder01Icon} size={14} />} onClick={() => revealJob(j)}>
+        {hasDownloadFile(j) && <Button size="sm" variant="secondary" className="cp-pill" icon={<Icon icon={Folder01Icon} size={14} />} onClick={() => revealJob(j)}>
           {t(REVEAL)}
-        </Button>
+        </Button>}
         <span className="end">
-          <TipIcon size="sm" icon={Delete02Icon} label={t("从列表里移除")} onClick={() => removeJob(j, t("已从列表里移除"), t("文件还在，素材库里也还有"))} />
+          <TipIcon size="sm" icon={Delete02Icon} label={t("从列表里移除")} onClick={() => removeJob(j, t("已从列表里移除"), t("只移除下载记录，不删除文件或素材"))} />
         </span>
       </div>
     );

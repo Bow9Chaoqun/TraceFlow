@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: Browsermedien herunterladen, Veröffentlichungszeiten prüfen, Beiträge sammeln und gesammelt herunterladen. Lokale Verarbeitung ist optional."
+  },
+  "metaPlayCount": {
+    "message": "Wiedergaben $1"
+  },
+  "metaPublished": {
+    "message": "Veröffentlicht $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "Keine Wiedergabezahl angegeben"
   }
 }

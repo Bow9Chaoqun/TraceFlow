@@ -3,6 +3,7 @@ import { Album02Icon, ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Copy01Icon, 
 import type { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
 import { errText, invoke, openUrl, reveal } from "@/lib/bridge";
+import { hasLinkedLibraryAsset, hasDownloadFile } from "@/lib/download-inventory";
 import { notify } from "@/lib/notify";
 import { REVEAL } from "@/lib/os";
 import { go } from "@/lib/route";
@@ -69,11 +70,11 @@ export function rowMenu(j: Job, view: View, askCancel: (j: Job) => void): Dropdo
   const openPage: DropdownMenuItem = { label: t("在浏览器里打开"), icon: Globe02Icon, onSelect: () => openUrl(j.url).catch(() => undefined) };
   if (j.state === "done")
     return [
-      { label: t(REVEAL), icon: Folder01Icon, onSelect: () => revealJob(j) },
-      ...(j.assetId != null ? [{ label: t("在素材库查看"), icon: Album02Icon, onSelect: () => go("library", { asset: j.assetId! }) }] : []),
+      ...(hasDownloadFile(j) ? [{ label: t(REVEAL), icon: Folder01Icon, onSelect: () => revealJob(j) }] : []),
+      ...(hasLinkedLibraryAsset(j) ? [{ label: t("在素材库查看"), icon: Album02Icon, onSelect: () => go("library", { asset: j.assetId! }) }] : []),
       { ...copyLink, divider: true },
       openPage,
-      { label: t("从列表里移除"), icon: Delete02Icon, divider: true, onSelect: () => removeJob(j, t("已从列表里移除"), t("文件还在，素材库里也还有")) },
+      { label: t("从列表里移除"), icon: Delete02Icon, divider: true, onSelect: () => removeJob(j, t("已从列表里移除"), t("只移除下载记录，不删除文件或素材")) },
     ];
   if (j.state === "failed")
     return [

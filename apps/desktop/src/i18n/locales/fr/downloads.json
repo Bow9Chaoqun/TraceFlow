@@ -277,5 +277,13 @@
   "渠道设置": "Réglages des canaux",
   "正在检查…": "Vérification…",
   "关键词按所选平台搜索，网址自动识别读取。": "Les mots-clés recherchent sur la plateforme choisie ; les liens sont détectés et lus automatiquement.",
-  "搜索内容，发现素材": "Recherchez du contenu, découvrez des médias"
+  "搜索内容，发现素材": "Recherchez du contenu, découvrez des médias",
+  "完成记录 {n} · 对应在库素材 {assets}": "Historique terminé {n} · Médias associés {assets}",
+  "下载记录包含重复下载和已移除素材，素材库还包含单独导入的文件。": "L’historique comprend les téléchargements répétés et les médias retirés. La bibliothèque comprend aussi les fichiers importés séparément.",
+  "素材已移除": "Retiré de la bibliothèque",
+  "文件缺失": "Fichier manquant",
+  "未关联素材": "Aucun média associé",
+  "已入库": "Dans la bibliothèque",
+  "音频轨道": "Piste audio",
+  "只移除下载记录，不删除文件或素材": "Seul l’historique est retiré ; les fichiers et médias ne sont pas supprimés."
 }

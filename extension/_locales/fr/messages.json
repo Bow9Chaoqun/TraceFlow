@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: Téléchargez les médias, retrouvez les dates de publication, collectez des publications et téléchargez par lots. Traitement local facultatif."
+  },
+  "metaPlayCount": {
+    "message": "Lectures $1"
+  },
+  "metaPublished": {
+    "message": "Publié le $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "Nombre de lectures non fourni"
   }
 }

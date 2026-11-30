@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: 独立下载网页媒体、追溯发布时间、采集作品与批量下载；本地处理功能按需使用。"
+  },
+  "metaPlayCount": {
+    "message": "播放量 $1"
+  },
+  "metaPublished": {
+    "message": "发布于 $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "播放量未提供"
   }
 }

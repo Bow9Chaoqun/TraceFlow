@@ -94,7 +94,7 @@ impl JobHandle {
             let r = f(j);
             (r, j.clone())
         };
-        let _ = self.core.tx.send(Event::Job { job: Box::new(snap) });
+        let _ = self.core.tx.send(Event::Job { job: Box::new(self.core.present_job(snap)) });
         Some(r)
     }
     pub fn snapshot(&self) -> Job {
@@ -266,11 +266,36 @@ impl Core {
         self.tools.read().unwrap().clone()
     }
 
-    pub fn jobs(&self) -> Vec<Job> {
+    fn raw_jobs(&self) -> Vec<Job> {
         self.jobs.lock().unwrap().values().cloned().collect()
     }
+    pub fn jobs(&self) -> Vec<Job> {
+        self.raw_jobs().into_iter().map(|j| self.present_job(j)).collect()
+    }
     pub fn job(&self, id: JobId) -> Option<Job> {
-        self.jobs.lock().unwrap().get(&id).cloned()
+        let job = self.jobs.lock().unwrap().get(&id).cloned();
+        job.map(|j| self.present_job(j))
+    }
+    // Read-only presentation: history survives removal; the library remains the source of truth.
+    fn present_job(&self, mut job: Job) -> Job {
+        if job.state != JobState::Done { return job; }
+        let asset = match job.asset_id {
+            Some(id) => match self.lib.get(id) { Ok(asset) => asset, Err(_) => return job },
+            None => None,
+        };
+        if let Some(asset) = asset {
+            job.library_status = Some(if asset.exists { "ready" } else { "missing" }.into());
+            job.path = Some(asset.path);
+            job.audio = asset.kind == "audio";
+            if asset.bytes > 0 { job.size = mb(asset.bytes as f64); }
+            if !asset.dur.is_empty() { job.dur = asset.dur; }
+            if (job.audio || job.fmt.is_empty()) && !asset.fmt.is_empty() { job.fmt = asset.fmt; }
+            if let Some(thumb) = asset.thumb.filter(|p| p.is_file()) { job.thumb = Some(thumb.display().to_string()); }
+        } else {
+            job.library_status = Some(if job.asset_id.is_some() { "removed" } else { "untracked" }.into());
+            job.path = job.path.filter(|p| p.is_file());
+        }
+        job
     }
     fn handle(&self, id: JobId) -> JobHandle {
         JobHandle { id, core: self.clone() }
@@ -377,6 +402,7 @@ impl Core {
             merge: 0.0,
             path: None,
             asset_id: None,
+            library_status: None,
             tmp: None,
             req,
             meta: None,
@@ -573,13 +599,13 @@ impl Core {
     }
 
     pub fn pause_all(&self) {
-        let ids: Vec<JobId> = self.jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue)).map(|j| j.id).collect();
+        let ids: Vec<JobId> = self.raw_jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue)).map(|j| j.id).collect();
         for id in ids {
             let _ = self.act(id, JobAction::Pause);
         }
     }
     pub fn resume_all(&self) {
-        let ids: Vec<JobId> = self.jobs().into_iter().filter(|j| j.state == JobState::Pause).map(|j| j.id).collect();
+        let ids: Vec<JobId> = self.raw_jobs().into_iter().filter(|j| j.state == JobState::Pause).map(|j| j.id).collect();
         for id in ids {
             let _ = self.act(id, JobAction::Resume);
         }
@@ -696,7 +722,7 @@ impl Core {
     fn schedule_once(&self) {
         // 网站要求放慢（rate_limited）的任务：到点自动重试
         let now = now_ms();
-        let due: Vec<JobId> = self.jobs().into_iter().filter(|j| j.state == JobState::Failed && j.retry_at.is_some_and(|t| t <= now)).map(|j| j.id).collect();
+        let due: Vec<JobId> = self.raw_jobs().into_iter().filter(|j| j.state == JobState::Failed && j.retry_at.is_some_and(|t| t <= now)).map(|j| j.id).collect();
         for id in due {
             self.handle(id).update(|j| {
                 j.retry_at = None;
@@ -716,7 +742,7 @@ impl Core {
             });
         }
         let conc = self.settings.read().unwrap().concurrency.max(1) as usize;
-        let mut order: Vec<Job> = self.jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue)).collect();
+        let mut order: Vec<Job> = self.raw_jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue)).collect();
         order.sort_by_key(|j| j.pri);
         // 录直播设了最多录多久（AI 助手默认 10 分钟、命令行 --max-minutes）：录满了自动「停止并保存」。
         // 调度器至少每秒转一次，误差在一秒以内
@@ -1327,7 +1353,10 @@ impl Core {
         let secs = media.and_then(|m| m.duration);
         let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let mut interrupted = false;
+        let local_thumb = self.lib.get(asset_id).ok().flatten().and_then(|a| a.thumb).filter(|p| p.is_file());
         h.update(|j| {
+            if let Some(thumb) = &local_thumb { j.thumb = Some(thumb.display().to_string()); }
+            if let Some(media) = media { j.audio = media.kind == "audio"; }
             j.state = JobState::Done;
             j.phase = Phase::Done;
             j.boost = false;
@@ -1532,7 +1561,7 @@ impl Core {
     /// 在等这个网站登录 / 验证的任务：失败了、错误码是 need_login / need_verify、链接或来源页面属于这个网站
     pub fn login_waiting(&self, key: &str) -> Vec<JobId> {
         use crate::errors::ErrorCode::{NeedLogin, NeedVerify};
-        self.jobs()
+        self.raw_jobs()
             .into_iter()
             .filter(|j| j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| matches!(f.code, NeedLogin | NeedVerify)))
             .filter(|j| login::url_in_key(&j.url, key) || j.req.page_url.as_deref().is_some_and(|p| login::url_in_key(p, key)))
@@ -1660,7 +1689,7 @@ impl Core {
         if !self.owns_queue || self.restoring.load(Ordering::SeqCst) {
             return;
         }
-        let jobs = self.jobs();
+        let jobs = self.raw_jobs();
         let held = self.held.lock().unwrap().clone();
         // 未完成的全部保留；已完成的只留最近 30 个，让「已完成」页签重开后不是空的
         let done: Vec<_> = jobs.iter().filter(|j| j.state == JobState::Done).rev().take(30).collect();
@@ -2098,7 +2127,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, library_status: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));
@@ -2239,6 +2268,45 @@ mod tests {
         assert!(core3.release_held(false).is_empty());
         assert_eq!(by(&core3, "下载中").state, JobState::Pause);
         assert_eq!(last(&core3, "下载中"), restore_line, "照旧暂停着的补上「点继续接着下」");
+    }
+
+    #[tokio::test]
+    async fn completed_jobs_use_local_cover_and_report_library_lifecycle() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(Options { paths: Paths::portable(dir.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let path = dir.path().join("clip.mp4");
+        let thumb = dir.path().join("cover.jpg");
+        std::fs::write(&path, b"fixture").unwrap();
+        std::fs::write(&thumb, b"cover").unwrap();
+        let asset = core.lib.add(&NewAsset {kind:"video".into(), title:"clip".into(),path:path.clone(),thumb:Some(thumb.clone()),..Default::default()}).unwrap();
+        let job = core.add(AddRequest {url:"https://example.invalid/clip.mp4".into(),..Default::default()}).unwrap();
+        core.handle(job.id).update(|j| { j.path=Some(path.clone());j.asset_id=Some(asset);j.thumb=Some("https://example.invalid/expired.jpg".into()); });
+        core.finish_done(&core.handle(job.id), &path, asset, None);
+        let ready = core.job(job.id).unwrap();
+        assert_eq!(ready.thumb.as_deref(), thumb.to_str());
+        assert_eq!(serde_json::to_value(&ready).unwrap()["libraryStatus"], "ready");
+        assert_eq!(core.jobs()[0].thumb,ready.thumb);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(serde_json::to_value(core.job(job.id).unwrap()).unwrap()["libraryStatus"], "missing");
+        core.lib.remove(asset).unwrap();
+        assert_eq!(serde_json::to_value(core.job(job.id).unwrap()).unwrap()["libraryStatus"], "removed");
+        assert_eq!(core.jobs().len(),1,"history is retained instead of deleting or reimporting user-removed assets");
+        assert_eq!(core.raw_jobs()[0].path.as_ref(),Some(&path),"presentation must not erase the path kept in persisted history");
+    }
+
+    #[tokio::test]
+    async fn completed_audio_tracks_are_not_presented_as_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(Options { paths: Paths::portable(dir.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let path = dir.path().join("audio-only.mp4");
+        std::fs::write(&path,b"audio fixture").unwrap();
+        let asset = core.lib.add(&NewAsset {kind:"audio".into(),path:path.clone(),format:"MP4".into(),..Default::default()}).unwrap();
+        let job = core.add(AddRequest {url:"https://example.invalid/audio.mp4".into(),..Default::default()}).unwrap();
+        core.handle(job.id).update(|j|{j.state=JobState::Done;j.asset_id=Some(asset);j.path=Some(path);j.audio=false;j.fmt="MP4 · 1080p".into();});
+        let shown = core.job(job.id).unwrap();
+        assert!(shown.audio);
+        assert_eq!(shown.fmt,"MP4");
+        assert!(shown.thumb.is_none());
     }
 
     #[tokio::test]

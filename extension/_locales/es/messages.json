@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: Descarga medios, consulta fechas de publicación, guarda publicaciones y descarga por lotes. El procesamiento local es opcional."
+  },
+  "metaPlayCount": {
+    "message": "Reproducciones $1"
+  },
+  "metaPublished": {
+    "message": "Publicado $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "Reproducciones no disponibles"
   }
 }

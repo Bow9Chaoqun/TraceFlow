@@ -77,6 +77,7 @@ export type Job = {
   merge: number;
   path?: string;
   assetId?: number;
+  libraryStatus?: "ready" | "missing" | "removed" | "untracked";
   fail?: Failure;
   /** 播放列表 / 多视频帖子：停在 state=pause、phase=probe，等用户选条目 */
   choose?: boolean;

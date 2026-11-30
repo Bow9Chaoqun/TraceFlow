@@ -46,7 +46,7 @@
   function emitPayload(text) {
     if (!text || typeof text !== 'string' || text.length < 20) return;
     if (contentReady) {
-      window.dispatchEvent(new CustomEvent('fbig-network-payload', { detail: text }));
+      window.dispatchEvent(new CustomEvent('traceflow-network-payload', { detail: text }));
     } else {
       if (earlyBuffer.length >= MAX_BUFFER) earlyBuffer.shift();
       earlyBuffer.push(text);
@@ -78,11 +78,11 @@
     }
   }
 
-  window.addEventListener('fbig-content-ready', () => {
+  window.addEventListener('traceflow-content-ready', () => {
     contentReady = true;
     while (earlyBuffer.length > 0) {
       const payload = earlyBuffer.shift();
-      window.dispatchEvent(new CustomEvent('fbig-network-payload', { detail: payload }));
+      window.dispatchEvent(new CustomEvent('traceflow-network-payload', { detail: payload }));
     }
     snapshotInitialGlobalState();
   });
@@ -150,7 +150,7 @@
     if (typeof orig !== 'function') return;
     history[methodName] = function (...args) {
       const ret = orig.apply(this, args);
-      window.dispatchEvent(new CustomEvent('fbig-url-change'));
+      window.dispatchEvent(new CustomEvent('traceflow-url-change'));
       setTimeout(snapshotInitialGlobalState, 250);
       return ret;
     };

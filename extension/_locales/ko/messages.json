@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: 브라우저 미디어 다운로드, 게시 시간 확인, 게시물 수집 및 일괄 다운로드. 로컬 처리는 필요할 때만 사용합니다."
+  },
+  "metaPlayCount": {
+    "message": "재생 수 $1"
+  },
+  "metaPublished": {
+    "message": "게시일 $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "재생 수가 제공되지 않음"
   }
 }

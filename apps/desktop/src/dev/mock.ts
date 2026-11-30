@@ -596,6 +596,15 @@ export function createMock() {
     libraryCount: EMPTY ? 0 : 130,
     nextId: 100,
   };
+  if (q.has("metadataQA")) {
+    const base = [...state.jobs.values()].find(j => j.state === "done");
+    if (base) {
+      state.jobs.clear();
+      const statuses = ["ready", "ready", "ready", "missing", "removed"] as const;
+      statuses.forEach((status, i) => state.jobs.set(901+i, {...structuredClone(base),id:901+i,title:["Video with local cover","Repeated download of the same video","Audio track without video frames","File removed from disk","Removed library item"][i],assetId:i < 2 ? 701 : 701+i,libraryStatus:status,audio:i===2,fmt:i===2 ? "MP4" : base.fmt,thumb:i<2 ? base.thumb : undefined,path:status==="removed" ? undefined : base.path,doneAt:Date.now()-i*60000}));
+      state.libraryCount = 8;
+    }
+  }
   const subs = new Set<(ev: CaptaeEvent) => void>();
   if (q.has("recovery")) {
     const j = state.jobs.get(29);
@@ -986,6 +995,7 @@ export function createMock() {
     take_sniffed: ({ url }) => {
       state.sniffed = state.sniffed.filter((s) => s.url !== url);
     },
+    jobs_snapshot: () => [...state.jobs.values()].map(copy),
     library_count: () => state.libraryCount,
     // mcp_status、preset_check 在 mock-agent.ts（按真实后端的结构）
     deps_status: () => [

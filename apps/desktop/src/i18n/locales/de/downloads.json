@@ -277,5 +277,13 @@
   "渠道设置": "Kanaleinstellungen",
   "正在检查…": "Wird geprüft…",
   "关键词按所选平台搜索，网址自动识别读取。": "Suchbegriffe werden auf der gewählten Plattform gesucht; Links werden automatisch erkannt und gelesen.",
-  "搜索内容，发现素材": "Inhalte suchen, Medien entdecken"
+  "搜索内容，发现素材": "Inhalte suchen, Medien entdecken",
+  "完成记录 {n} · 对应在库素材 {assets}": "Abgeschlossene Einträge {n} · Zugeordnete Medien {assets}",
+  "下载记录包含重复下载和已移除素材，素材库还包含单独导入的文件。": "Der Verlauf enthält wiederholte Downloads und entfernte Medien. Die Mediathek enthält auch separat importierte Dateien.",
+  "素材已移除": "Aus Mediathek entfernt",
+  "文件缺失": "Datei fehlt",
+  "未关联素材": "Kein zugeordnetes Medium",
+  "已入库": "In der Mediathek",
+  "音频轨道": "Audiospur",
+  "只移除下载记录，不删除文件或素材": "Nur der Download-Verlauf wird entfernt; Dateien und Medien werden nicht gelöscht."
 }

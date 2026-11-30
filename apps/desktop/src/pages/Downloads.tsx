@@ -28,12 +28,13 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { decimal, N_, t, tAny } from "@/i18n";
 import { errText, invoke } from "@/lib/bridge";
 import { detect, normalizeUrl } from "@/lib/detect";
+import { completedInventory } from "@/lib/download-inventory";
 import { bare, mb } from "@/lib/format";
 import { useMinute, useWideEnough } from "@/lib/hooks";
 import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { clearParams, useRoute } from "@/lib/route";
-import { addJob, getState, isActive, jobAction, onEvent, setSettings, useApp } from "@/lib/store";
+import { addJob, getState, isActive, jobAction, onEvent, refreshCompletedJobs, setSettings, useApp } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { CaptaeLogo, Icon, IconSwap, SiteIcon } from "@/parts";
 import { openDialog, queueAhead, useLoginWait } from "@/shell/actions";
@@ -106,6 +107,12 @@ export function Downloads() {
   // 主区 900px 以上才把详情放在右边一列（列表至少还有 540px，行里的清晰度选项放得下）；窄了改成点开才出来的浮卡
   const wide = useWideEnough(mainRef, 900, [mode], () => innerWidth - 16 - (innerWidth <= 760 || getPref("sideOff", false) ? 0 : 244) >= 900);
   const minute = useMinute(tab === "done");
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) void refreshCompletedJobs(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
 
   // 键盘上下键、行的回调要拿到最新的列表和选中，又不能每次都换函数（行是 memo 的）
   const live = useRef({ list, selected });
@@ -344,7 +351,10 @@ export function Downloads() {
   const allPaused = act.length > 0 && act.every((j) => j.state === "pause");
   const running = all.filter((j) => j.state === "run");
   const speed = running.reduce((s, j) => s + (j.phase === "dl" ? j.speed : 0), 0);
-  const sub = running.length
+  const inventory = completedInventory(lists.done);
+  const sub = tab === "done"
+    ? t("完成记录 {n} · 对应在库素材 {assets}", {n:inventory.tasks,assets:inventory.assets})
+    : running.length
     ? t("{n}个下载中 · {speed} MB/s", { n: running.length, speed: decimal(speed, 1) })
     : act.length
       ? allPaused
@@ -358,7 +368,7 @@ export function Downloads() {
     Promise.all(L.map((j) => jobAction(j.id, "remove"))).then((r) => {
       const n = r.filter(Boolean).length;
       if (!n) return;
-      if (which === "done") notify(t("已清空{n}个已完成的下载", { n }), t("文件还在，素材库里也还有"));
+      if (which === "done") notify(t("已清空{n}个已完成的下载", { n }), t("只移除下载记录，不删除文件或素材"));
       else notify(t("已清空{n}个失败的下载", { n }));
     });
   };
@@ -425,6 +435,7 @@ export function Downloads() {
               </>
             }
           />
+          {tab === "done" && lists.done.length > 0 && <p className="cp-completed-note">{t("下载记录包含重复下载和已移除素材，素材库还包含单独导入的文件。")}</p>}
           {list.length || subList.length ? (
             <ul className="cp-jobs" role="listbox" aria-label={t("下载列表")} ref={listRef}>
               {/* 换页签时整个重来、不播进场（功能性数据不重播，配方 c1）；同一页签里的增删才有进退场和让位 */}

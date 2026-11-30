@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: 獨立下載網頁媒體、追溯發佈時間、收集作品與批次下載；本機處理功能按需使用。"
+  },
+  "metaPlayCount": {
+    "message": "播放次數 $1"
+  },
+  "metaPublished": {
+    "message": "發布於 $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "未提供播放次數"
   }
 }

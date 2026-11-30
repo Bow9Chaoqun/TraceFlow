@@ -61,6 +61,20 @@ let state: AppState = {
   appUpdate: null,
 };
 
+let completedRefresh = 0;
+export async function refreshCompletedJobs(): Promise<void> {
+  const generation = ++completedRefresh;
+  try {
+    const jobs = await invoke<Job[]>("jobs_snapshot");
+    if (generation !== completedRefresh) return;
+    setState(s => {
+      const next = {...s.jobs};
+      for (const job of jobs) if (job.state === "done" && next[job.id]?.state === "done") next[job.id] = job;
+      return {jobs:next};
+    });
+  } catch { /* Older/mock backends can still display their existing download history. */ }
+}
+
 const subs = new Set<() => void>();
 let pending: { raf: number; timer: number } | null = null;
 
@@ -133,6 +147,7 @@ function handle(ev: CaptaeEvent) {
       setState((s) => ({ sniffed: [ev.item, ...s.sniffed.filter((x) => x.url !== ev.item.url)].slice(0, 50) }));
       break;
     case "library":
+      void refreshCompletedJobs();
       invoke<number>("library_count")
         .then((n) => setState({ libraryCount: n }))
         .catch(() => undefined);

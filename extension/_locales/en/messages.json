@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: Download browser media, trace publication times, collect posts and batch-download works. Local processing is optional."
+  },
+  "metaPlayCount": {
+    "message": "Plays $1"
+  },
+  "metaPublished": {
+    "message": "Published $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "Play count not provided"
   }
 }

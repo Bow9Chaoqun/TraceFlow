@@ -1,5 +1,14 @@
 {
   "description": {
     "message": "TraceFlow: ブラウザーのメディア保存、公開日時の確認、投稿の収集と一括ダウンロード。ローカル処理は必要な場合だけ使用します。"
+  },
+  "metaPlayCount": {
+    "message": "再生回数 $1"
+  },
+  "metaPublished": {
+    "message": "公開日 $1"
+  },
+  "metaViewsUnavailable": {
+    "message": "再生回数は未提供"
   }
 }

@@ -202,16 +202,11 @@
     const localMedia = FBIGParser.usesLocalMedia(platform);
     const meta = platform === 'instagram' || platform === 'facebook';
     const id = meta && FBIGParser.extractTargetId(location.href);
-    if (platform === 'facebook') {
-      for (const [workId, stamp] of FBIGParser.facebookWorkDates(text)) {
+    if (meta) {
+      const dates = platform === 'facebook' ? FBIGParser.facebookWorkDates(text) : FBIGParser.instagramWorkDates(text);
+      for (const [workId, stamp] of dates) {
         if (idCache.has(workId)) continue;
         idCache.set(workId, FBIGParser.formatDateResult(stamp, '作品发布时间 (ID匹配)'));
-        if (workId === id) changed = true;
-      }
-    } else if (id && !idCache.has(id)) {
-      const date = FBIGParser.metaWorkDate(text, platform, id);
-      if (date) {
-        idCache.set(id, date);
         changed = true;
       }
     }
@@ -287,7 +282,8 @@
   function formatMetaPlayCount(id) {
     const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count;
     if (count == null) return '';
-    return `播放量 ${typeof count === 'number' ? metaPlayNumber.format(count) : count}`;
+    const value = typeof count === 'number' ? metaPlayNumber.format(count) : count;
+    return chrome.i18n?.getMessage('metaPlayCount', [String(value)]) || `播放量 ${value}`;
   }
 
   const metaPlatform = FBIGParser.detectPlatform(location.href);
@@ -302,56 +298,82 @@
     if (metaCardFrame !== null) return;
     metaCardFrame = requestAnimationFrame(() => {
       metaCardFrame = null;
-      if (!chrome.runtime?.id || !metaPlayCounts.size) return;
+      if (!chrome.runtime?.id || (!metaPlayCounts.size && !idCache.size)) return;
       const cards = new Map();
+      const staticAnchors = new Set();
       for (const link of document.querySelectorAll(metaCardLinks)) {
         if (FBIGParser.detectPlatform(link.href) !== metaPlatform) continue;
         const linkId = FBIGParser.extractTargetId(link.href);
         const id = metaPlayAliases.get(linkId) || linkId;
         if (!id) continue;
-        const thumbnail = link.querySelector('img, video, [role="img"]');
+        // Meta also renders Reel previews as CSS backgrounds, with no img/video element.
+        const thumbnail = link.querySelector('img, video, [role="img"], [style*="background-image"]') ||
+          (getComputedStyle(link).backgroundImage !== 'none' ? link :
+            Array.from(link.children).find(child => !child.classList.contains('traceflow-work-meta') && getComputedStyle(child).backgroundImage !== 'none'));
         const article = link.closest('article, [role="article"]');
         const card = thumbnail ? link : article?.querySelector('video') ? article : null;
         if (card) {
+          if (card.tagName === 'A' && getComputedStyle(card).position === 'static') staticAnchors.add(card);
           // A feed container with several linked videos cannot identify which one is playing.
           cards.set(card, cards.has(card) && cards.get(card) !== id ? null : id);
         }
       }
       for (const [card, badge] of metaCardBadges) {
-        if (formatMetaPlayCount(cards.get(card))) continue;
+        const id = cards.get(card);
+        if (id && (formatMetaPlayCount(id) || idCache.get(id))) continue;
         badge.remove();
-        card.removeAttribute('data-tracecut-play-anchor');
+        card.removeAttribute('data-traceflow-meta-anchor');
         metaCardBadges.delete(card);
       }
       for (const [card, id] of cards) {
         const label = formatMetaPlayCount(id);
-        if (!label) continue;
+        const published = idCache.get(id);
+        if (!id || (!label && !published)) continue;
         let badge = metaCardBadges.get(card);
         if (!badge) {
           if (!metaCardStyle) {
             metaCardStyle = document.createElement('style');
             metaCardStyle.textContent = `
-              [data-tracecut-play-anchor] { position: relative; }
-              .tracecut-play-count {
-                display: inline-block; pointer-events: none; white-space: nowrap;
+              [data-traceflow-meta-anchor] { position: relative; }
+              .traceflow-work-meta {
+                display: inline-flex; flex-direction: column; gap: 2px; pointer-events: none; max-width: calc(100% - 12px); box-sizing: border-box;
                 background: rgba(18, 22, 29, .9); color: white; border-radius: 4px;
-                padding: 3px 6px; font: 600 12px/1.3 system-ui, sans-serif;
+                padding: 3px 6px; font: 600 12px/1.4 system-ui, sans-serif;
               }
-              a > .tracecut-play-count { position: absolute; top: 6px; left: 6px; z-index: 2; }
+              .traceflow-work-meta > * {
+                display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+              }
+              a > .traceflow-work-meta { position: absolute; top: 6px; left: 6px; z-index: 2; }
             `;
             document.head.append(metaCardStyle);
           }
           badge = document.createElement('span');
-          badge.className = 'tracecut-play-count';
-          if (card.tagName === 'A' && getComputedStyle(card).position === 'static') {
-            card.setAttribute('data-tracecut-play-anchor', '');
+          badge.className = 'traceflow-work-meta';
+          if (staticAnchors.has(card)) {
+            card.setAttribute('data-traceflow-meta-anchor', '');
           }
           card.prepend(badge);
           metaCardBadges.set(card, badge);
         } else if (badge.parentElement !== card) {
           card.prepend(badge);
         }
-        if (badge.textContent !== label) badge.textContent = label;
+        const fingerprint = JSON.stringify([published?.unix ?? null, label]);
+        if (badge.dataset.metadata !== fingerprint) {
+          const rows = [];
+          if (published) {
+            const time = document.createElement('time');
+            time.dateTime = published.iso;
+            time.title = published.dateTimeStr;
+            time.textContent = chrome.i18n?.getMessage('metaPublished', [published.dateStr]) || `发布于 ${published.dateStr}`;
+            rows.push(time);
+          }
+          const plays = document.createElement('span');
+          plays.textContent = label || chrome.i18n?.getMessage('metaViewsUnavailable') || '播放量未提供';
+          rows.push(plays);
+          badge.replaceChildren(...rows);
+          badge.dataset.metadata = fingerprint;
+          badge.title = [published?.dateTimeStr, plays.textContent].filter(Boolean).join(' · ');
+        }
       }
     });
   }
@@ -1263,6 +1285,7 @@
         if (metaPlayScripts.get(script) === text) continue;
         metaPlayScripts.set(script, text);
         indexMetaPlayCounts(text, currentPlatform, false);
+        indexPayload(text);
       }
       scheduleMetaCards();
     }
@@ -1321,7 +1344,7 @@
   }
 
   // Receive real-time GraphQL / API payloads from MAIN-world network-hook.js
-  window.addEventListener('fbig-network-payload', (e) => {
+  window.addEventListener('traceflow-network-payload', (e) => {
     const added = indexPayload(e.detail);
     const playsChanged = supportsMetaPlayCounts && indexMetaPlayCounts(e.detail, metaPlatform);
     if (added || playsChanged) {
@@ -1329,7 +1352,7 @@
     }
   });
   // Flush any early payloads captured between document_start and document_idle
-  window.dispatchEvent(new CustomEvent('fbig-content-ready'));
+  window.dispatchEvent(new CustomEvent('traceflow-content-ready'));
 
   // Receive SPA pushState / replaceState URL changes
   function onNavigation() {
@@ -1342,7 +1365,7 @@
     scanTimer = null;
     runScan();
   }
-  window.addEventListener('fbig-url-change', onNavigation);
+  window.addEventListener('traceflow-url-change', onNavigation);
   window.addEventListener('popstate', onNavigation);
 
   // Also check URL or active TikTok / X feed item changes periodically

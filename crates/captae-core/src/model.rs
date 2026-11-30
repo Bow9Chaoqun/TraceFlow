@@ -326,6 +326,9 @@ pub struct Job {
     pub path: Option<PathBuf>,
     #[serde(rename = "assetId", skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<i64>,
+    /// Derived from the current library and filesystem; never changes download history.
+    #[serde(rename = "libraryStatus", skip_serializing_if = "Option::is_none")]
+    pub library_status: Option<String>,
     /// yt-dlp 这个任务自己的中间文件目录（`<保存位置>/.captae-tmp/<…>`）：失败、取消时整个删掉
     #[serde(skip)]
     pub tmp: Option<PathBuf>,
