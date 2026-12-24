@@ -34,14 +34,14 @@
   let collectedCount = null;
   let autoCollectEnabled = true;
   let isDownloading = false;
-  let pendingRenderResult = null;
+  let pendingRender = null; // { result } that arrived during a download
 
   (async () => {
     try {
       const data = await chrome.storage?.local?.get([AUTO_COLLECT_KEY, COLLECTED_KEY]);
       collectedCount = data?.[COLLECTED_KEY]?.length || 0;
       autoCollectEnabled = data?.[AUTO_COLLECT_KEY] !== false;
-      if (lastResult) renderBadge(lastResult);
+      if (lastResult || document.getElementById(BADGE_ID)) renderBadge(lastResult);
     } catch {
       // Ignore
     }
@@ -56,14 +56,12 @@
         recordedUrls.clear();
         if (lastResult) recordedUrls.add(FBIGParser.canonicalizePostUrl(lastResult.url));
       }
-      if (lastResult) renderBadge(lastResult);
+      if (lastResult || document.getElementById(BADGE_ID)) renderBadge(lastResult);
     }
     if (changes[AUTO_COLLECT_KEY]) {
       autoCollectEnabled = changes[AUTO_COLLECT_KEY].newValue !== false;
-      if (lastResult) {
-        renderBadge(lastResult);
-        if (autoCollectEnabled) recordResult(lastResult);
-      }
+      if (lastResult || document.getElementById(BADGE_ID)) renderBadge(lastResult);
+      if (lastResult && autoCollectEnabled) recordResult(lastResult);
     }
   });
 
@@ -492,10 +490,19 @@
   const facebookQueue = [];
   let facebookBusy = false;
   let facebookRefusals = 0;
+  const facebookTries = new Map();
   function facebookPostAuthor(article) {
     for (const link of article.querySelectorAll('h2 a[href], h3 a[href], h4 a[href]')) {
       const key = FBIGParser.profileKey(link.href)?.split('/')[1];
       if (key) return key;
+    }
+    return '';
+  }
+  function facebookPlayerAuthor() {
+    let box = findMostVisibleElement(document.querySelectorAll('video'));
+    for (let depth = 0; box && depth < 14; depth++, box = box.parentElement) {
+      const names = new Set(Array.from(box.querySelectorAll('h2 a[href], h3 a[href], h4 a[href]'), (link) => FBIGParser.profileKey(link.href)).filter(Boolean));
+      if (names.size) return names.size === 1 ? [...names][0].split('/')[1] : '';
     }
     return '';
   }
@@ -518,8 +525,8 @@
         const page = refused ? null : FBIGParser.facebookPage(await response.text());
         if (page) {
           // The same page can be linked by name and by number: both then share one entry and its works.
-          const twin = authorOfWork.get(page.works[0]?.id);
-          const same = twin && twin !== next && authors.get(twin)?.name === page.info.name;
+          const twin = page.works.map(({ id }) => authorOfWork.get(id)).find((key) => key && key !== next && authors.get(key)?.name === page.info.name);
+          const same = Boolean(twin);
           authors.set(next, same ? authors.get(twin) : { ...page.info, ...(/^\d+$/.test(next) ? {} : { handle: '@' + next }) });
           for (const { id, plays, unix, likes } of page.works) {
             if (!same) authorOfWork.set(id, next);
@@ -531,8 +538,15 @@
           scheduleMetaCards();
           scheduleScan(150);
         }
-      } catch { /* Offline or slow: the post keeps what it has. */ }
-      facebookPages.set(next, 'done');
+        facebookPages.set(next, 'done');
+      } catch {
+        // Offline or slow says nothing about the author: try again a little later, three times at most.
+        const tries = (facebookTries.get(next) || 0) + 1;
+        facebookTries.set(next, tries);
+        if (tries < 3) setTimeout(() => { facebookPages.delete(next); scheduleMetaCards(); }, 6000 * tries);
+        else facebookPages.set(next, 'done');
+      }
+      scheduleScan(150);
       if (facebookQueue.length) await sleep(1500);
     }
     facebookBusy = false;
@@ -840,7 +854,7 @@
   function loadProfilePages() {
     const profile = FBIGParser.profileKey(location.href)?.split('/')[1];
     if (!profile) return;
-    if (/\/reels\/?$/.test(location.pathname)) requestInstagramPage(`/${profile}/`, -1);
+    if (!instagramViewer && /\/reels\/?$/.test(location.pathname)) requestInstagramPage(`/${profile}/`, -1);
     else requestInstagramPage(`/${profile}/reels/`, -1);
   }
 
@@ -1133,6 +1147,16 @@
     return true;
   }
 
+  function alignLabel(badge, cover) {
+    badge.style.translate = '';
+    const at = badge.getBoundingClientRect();
+    const box = cover?.getBoundingClientRect();
+    if (!box?.width || !at.width) return;
+    const x = box.left + 6 - at.left;
+    const y = box.top + 6 - at.top;
+    if (Math.abs(x) > 8 || Math.abs(y) > 8) badge.style.translate = `${Math.round(x)}px ${Math.round(y)}px`;
+  }
+
   function schedulePlatformCards() {
     if (!PLATFORM_CARDS || platformCardFrame !== null) return;
     platformCardFrame = setTimeout(() => {
@@ -1226,7 +1250,10 @@
           if (header && header.parentElement !== card) {
             if (header.nextElementSibling !== badge) header.after(badge);
           } else if (badge.parentElement !== card) card.prepend(badge);
-        } else if (badge.parentElement !== card) card.prepend(badge);
+        } else {
+          if (badge.parentElement !== card) card.prepend(badge);
+          alignLabel(badge, covers.get(card));
+        }
       }
     }, 250);
   }
@@ -1337,8 +1364,10 @@
           authorOfWork.set(id, author);
           requestFacebookAuthor(author);
         }
+        const profile = FBIGParser.profileKey(location.href)?.split('/')[1];
+        if (profile) requestFacebookAuthor(profile);
         const here = FBIGParser.extractTargetId(location.href);
-        const owner = here && (/^\/([\w.-]+)\/(?:videos|posts|photos)\//.exec(location.pathname)?.[1].toLowerCase() || facebookPostAuthor(document));
+        const owner = here && (/^\/([\w.-]+)\/(?:videos|posts|photos)\//.exec(location.pathname)?.[1].toLowerCase() || facebookPlayerAuthor());
         if (owner) {
           authorOfWork.set(metaPlayAliases.get(here) || here, owner);
           requestFacebookAuthor(owner);
@@ -1440,6 +1469,7 @@
             if (author) rows.push(postAuthor(authorKey, author, scheduleMetaCards, id));
           }
           badge.replaceChildren(...rows);
+          if (!inPost) alignLabel(badge, card.querySelector('img, video, [role="img"], [style*="background-image"]'));
           badge.dataset.metadata = fingerprint;
           badge.title = [published?.dateTimeStr, playsText, ...reactions].filter(Boolean).join(' · ');
         }
@@ -2256,7 +2286,7 @@
         panelDragging = false;
         panelPlace = { right: parseFloat(host.style.right), bottom: parseFloat(host.style.bottom) };
         chrome.storage?.local?.set({ [PANEL_PLACE_KEY]: panelPlace }).catch(() => {});
-        if (lastResult) renderBadge(lastResult);
+        if (lastResult || document.getElementById(BADGE_ID)) renderBadge(lastResult);
       };
       handle.addEventListener('pointermove', move);
       handle.addEventListener('pointerup', end, { once: true });
@@ -2459,11 +2489,18 @@
     @media (prefers-reduced-motion: reduce) { .appearing { animation: none; } button:active:not(:disabled) { transform: none; } }
   `;
 
+  // Home feeds, searches and profiles: a work may be playing there, but the page itself is not about one.
+  function isListPage() {
+    const url = location.href;
+    if (!FBIGParser.isVideoOrPostUrl(url) || FBIGParser.profileKey(url)) return true;
+    if (FBIGParser.extractTargetId(url) || isUnresolvedShare(url)) return false;
+    return ['tiktok', 'douyin', 'kuaishou'].includes(metaPlatform) || metaPlatform === 'facebook' && /^\/watch\/?$/.test(location.pathname);
+  }
   function renderBadge(result) {
     const activeKey = FBIGParser.canonicalizePostUrl(result?.url || location.href);
     const playLabel = supportsMetaPlayCounts && formatMetaPlayCount(FBIGParser.extractTargetId(result?.url || location.href));
     // Away from a single work, the panel is about the signed-in account, or about the profile being viewed.
-    const site = !result && (!FBIGParser.isVideoOrPostUrl(location.href) || Boolean(FBIGParser.profileKey(location.href)));
+    const site = !result && isListPage();
     if ((!result && !playLabel && !(site && panelEverywhere)) || dismissedForUrl === activeKey) {
       removeBadge();
       return;
@@ -2474,8 +2511,8 @@
       return;
     }
 
-    if (isDownloading && result) {
-      pendingRenderResult = result;
+    if (isDownloading && document.getElementById(BADGE_ID)) {
+      pendingRender = { result };
       return;
     }
     if (panelDragging) return;
@@ -2488,7 +2525,7 @@
     const relative = result && `${FBIGParser.formatRelativeTime(new Date(result.unix * 1000))}发布`;
     // The page is scanned often; redraw only when something shown has changed, so that
     // feedback such as "copied" and the keyboard focus are not wiped out.
-    const fingerprint = JSON.stringify([activeKey, playLabel, site, subjectKey, subject, subject && analyseAuthor(subject), !subject && instagramPaused() && Math.ceil((instagramPausedUntil - Date.now()) / 60000), !subject && instagramPages.get(`/${subjectKey}/reels/`), panelEverywhere, relative, result?.dateTimeStr, result?.source, collectedCount,
+    const fingerprint = JSON.stringify([activeKey, playLabel, site, subjectKey, subject, subject && analyseAuthor(subject), !subject && instagramPaused() && Math.ceil((instagramPausedUntil - Date.now()) / 60000), !subject && instagramPages.get(`/${subjectKey}/reels/`), !subject && facebookPages.get(subjectKey), panelEverywhere, relative, result?.dateTimeStr, result?.source, collectedCount,
       autoCollectEnabled, panelCollapsed, dark, readAccount(FBIGParser.detectPlatform(location.href)), panelTab, panelSettings, panelLists, [...openAuthors], authorFor(String(result?.targetId || ''), result?.url), workStatsById.get(String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href))), result && getDownloadButtonLabel(result)]);
     let host = document.getElementById(BADGE_ID);
     if (host?.dataset.shown === fingerprint) return;
@@ -2692,8 +2729,10 @@
     }
 
     if (site) {
-      const own = subjectKey === viewer?.key;
-      card.append(make('h3', '', !viewer && !viewed ? '没有读到登录的账号' : own ? '我的账号' : '当前主页'));
+      const own = !viewed || viewed === viewer?.key;
+      // Signed in, but the account's name has not been read yet.
+      const known = viewer || instagramViewer;
+      card.append(make('h3', '', !known && !viewed ? (platformId === 'kuaishou' ? '在看快手' : '没有读到登录的账号') : own ? '我的账号' : '当前主页'));
       if (platformId === 'xiaohongshu' && viewer?.key && subjectKey === viewer.key && subject?.followers == null) {
         const go = make('a', 'outline-btn', '打开我的主页');
         go.href = `https://www.xiaohongshu.com/user/profile/${viewer.key}`;
@@ -2704,8 +2743,9 @@
         return;
       }
       if (!subject) {
-        const waiting = metaPlatform === 'instagram' && !instagramBlocked && subjectKey && instagramPages.get(`/${subjectKey}/reels/`) !== 'done';
-        card.append(make('p', '', !viewer && !viewed ? '在这个网页登录后，这里会显示你的账号和数据。' : metaPlatform === 'instagram' && instagramPaused() ? `Instagram 暂时限制了读取，约 ${Math.max(1, Math.ceil((instagramPausedUntil - Date.now()) / 60000))} 分钟后自动重试。` : waiting ? '正在读取数据…' : '这个网页没有提供账号的粉丝数据。'), openBtn);
+        const waiting = metaPlatform === 'instagram' && !instagramBlocked && subjectKey && instagramPages.get(`/${subjectKey}/reels/`) !== 'done' ||
+          metaPlatform === 'facebook' && facebookPages.has(subjectKey) && facebookPages.get(subjectKey) !== 'done';
+        card.append(make('p', '', !known && !viewed ? (platformId === 'kuaishou' ? '快手网页不提供登录账号的信息。打开一个作品，这里会显示它的数据和下载按钮。' : '在这个网页登录后，这里会显示你的账号和数据。') : metaPlatform === 'instagram' && instagramPaused() ? `Instagram 暂时限制了读取，约 ${Math.max(1, Math.ceil((instagramPausedUntil - Date.now()) / 60000))} 分钟后自动重试。` : waiting ? '正在读取数据…' : '这个网页没有提供账号的粉丝数据。'), openBtn);
         restoreFocus();
         return;
       }
@@ -2784,7 +2824,7 @@
     dlBtn.textContent = getDownloadButtonLabel(result);
     dlBtn.addEventListener('click', async () => {
       isDownloading = true;
-      pendingRenderResult = null;
+      pendingRender = null;
       dlBtn.disabled = true;
       dlBtn.textContent = '0%';
       try {
@@ -2804,9 +2844,9 @@
         dlBtn.textContent = getDownloadButtonLabel(result);
         dlBtn.style.removeProperty('--done');
         dlBtn.disabled = false;
-        if (pendingRenderResult) {
-          const next = pendingRenderResult;
-          pendingRenderResult = null;
+        if (pendingRender) {
+          const next = pendingRender.result;
+          pendingRender = null;
           renderBadge(next);
         }
       }, 1800);
@@ -2888,12 +2928,11 @@
       lastResult = res;
       renderBadge(res);
       recordResult(res);
-    } else if (!FBIGParser.isVideoOrPostUrl(location.href)) {
+    } else if (isListPage()) {
       renderBadge(null);
     } else if (currentPlatform === 'facebook' || currentPlatform === 'instagram') {
       renderBadge(null);
-      // An Instagram profile is not a work; its pages are read by the card queue.
-      if (currentPlatform !== 'instagram' || !FBIGParser.profileKey(location.href)) fallbackFetchCurrentUrl(location.href);
+      fallbackFetchCurrentUrl(location.href);
     } else {
       // If still not found on a video/reel page, trigger single-URL fetch fallback
       const currentUrl = location.href;

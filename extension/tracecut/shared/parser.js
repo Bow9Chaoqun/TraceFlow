@@ -97,7 +97,7 @@
       if (people) return 'facebook/' + people[1];
     }
     const account = routes[platform]?.exec(url.pathname)?.[1];
-    if (!account || /^(?:i|home|explore|search|login|logout|accounts|direct|reels?|reel|watch|photos|groups|pages|marketplace|gaming|events|share|settings|notifications|messages|compose|intent|stories|p|tv|help|about|signup|privacy|profile\.php)$/i.test(account)) return null;
+    if (!account || /^(?:i|home|explore|search|login|logout|accounts|direct|reels?|reel|watch|photos|groups|pages|marketplace|gaming|events|share|settings|notifications|messages|compose|intent|stories|p|tv|help|about|signup|privacy|friends|memories|saved|bookmarks|hashtag|jobs|profile\.php)$/i.test(account)) return null;
     return platform + '/' + (['instagram','x','facebook','tiktok'].includes(platform) ? account.toLowerCase() : account);
   }
 
