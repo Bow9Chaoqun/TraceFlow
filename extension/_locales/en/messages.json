@@ -23,6 +23,42 @@
   "metaLess": {
     "message": "Less"
   },
+  "anTypical": {
+    "message": "Typical plays"
+  },
+  "anEngagement": {
+    "message": "Engagement"
+  },
+  "anReach": {
+    "message": "Plays / followers"
+  },
+  "anPace": {
+    "message": "Posts every"
+  },
+  "anDays": {
+    "message": "$1 days"
+  },
+  "anBest": {
+    "message": "Best"
+  },
+  "anSample": {
+    "message": "From the latest $1 works"
+  },
+  "anTimes": {
+    "message": "$1× usual"
+  },
+  "metaLikes": {
+    "message": "Likes $1"
+  },
+  "metaComments": {
+    "message": "Comments $1"
+  },
+  "metaHourly": {
+    "message": "Average plays per hour: plays divided by the hours since publishing"
+  },
+  "metaViewsLater": {
+    "message": "Plays: retrying soon"
+  },
   "metaPublished": {
     "message": "Published $1"
   },

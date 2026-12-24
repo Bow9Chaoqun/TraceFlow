@@ -1,9 +1,10 @@
+import { namedDownload } from '../../lib/named-download.js';
 import { mediaFilename } from '../../lib/standalone.js';
 import { downloadLedger } from '../../lib/download-ledger.js';
 import { downloadFailure, interruptionCode, waitForMedia, recoverDownload } from '../../lib/download-recovery.js';
 import '../shared/parser.js';
 import './platform-media.js';
-const PlatformMedia = createTraceCutPlatformMedia(findPageGallery);
+const PlatformMedia = createTraceCutPlatformMedia(findPageGallery, findPageNote, namedDownload);
 
 const HISTORY_KEY = 'lookup_history';
 const COLLECTED_KEY = 'collected_items';
@@ -263,6 +264,17 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
   };
 }
 
+// A note that an open Xiaohongshu page has loaded already; the page the download started from comes first.
+async function findPageNote(id, tabId) {
+  const tabs = await chrome.tabs.query({ url: 'https://*.xiaohongshu.com/*' });
+  tabs.sort((a, b) => Number(b.id === tabId) - Number(a.id === tabId));
+  for (const tab of tabs) {
+    const note = await chrome.tabs.sendMessage(tab.id, { type: 'GET_XIAOHONGSHU_NOTE', id }).catch(() => null);
+    if (note?.noteId === id) return note;
+  }
+  return null;
+}
+
 async function findPageGallery(url, tabId) {
   const id = FBIGParser.extractTargetId(url);
   if (!id || FBIGParser.detectPlatform(url) !== 'douyin') return null;
@@ -411,7 +423,7 @@ async function downloadTikTokAttempt(url, sourceTabId, videoUrl, options) {
         if (!isTikTokDownloadUrl(candidate) || tried.has(candidate)) continue;
         tried.add(candidate);
         try {
-          const downloadId = await chrome.downloads.download({url:candidate, filename, conflictAction:'uniquify'});
+          const downloadId = await namedDownload({url:candidate, filename, conflictAction:'uniquify'});
           await options.onDownload?.(downloadId);
           await waitBrowserFile(downloadId,options.signal);
           return {ok:true, downloadId, title};
@@ -517,32 +529,41 @@ function downloadPageBlob(tabId, blobUrl, filename) {
 // A request ID belongs to one button click in the initiating tab.
 async function trackPageDownload(result, message, tabId) {
   const ids = [...(result?.downloads || []).map(file => file.id), result?.downloadId].filter(Number.isInteger);
-  await Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})})));
+  const noted = Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})}))).catch(console.warn);
+  // An earlier receipt may still be waiting for the app; the progress does not wait with it.
+  await Promise.race([noted, delay(500)]);
 
   if (!result?.ok) return result;
   if (!ids.length) return {ok:false, label:'失败'};
   let lastChange = Date.now();
   let previousState;
   let previousPercent;
+  // The browser can hold a file back for its safety check after the last byte: the transfer is over then.
+  const received = item => item.state === 'complete' || item.totalBytes > 0 && item.bytesReceived >= item.totalBytes && Date.now() - lastChange >= 1500;
   // No overall limit: a long download is fine as long as bytes keep arriving.
   while (true) {
     const items = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
     if (items.some(item => !item || item.state === 'interrupted')) return {ok:false, label:'失败', downloads:result.downloads};
-    const complete = items.filter(item => item.state === 'complete').length;
-    const first = items[0];
-    const gallery = ids.length > 1 || Boolean(result.downloads && /\.(?:jpe?g|png|webp|gif|avif|heic|heif)$/i.test(first.filename));
     const state = items.map(item => item.bytesReceived + '/' + item.state).join(',');
     if (state !== previousState) {
       previousState = state;
       lastChange = Date.now();
     }
+    const complete = items.filter(received).length;
+    const first = items[0];
+    const gallery = ids.length > 1 || Boolean(result.downloads && /\.(?:jpe?g|png|webp|gif|avif|heic|heif)$/i.test(first.filename));
     const percent = complete === ids.length ? 100 : gallery ? Math.min(99, Math.round(complete / ids.length * 100)) :
       first.totalBytes > 0 ? Math.min(99, Math.floor(first.bytesReceived / first.totalBytes * 100)) : 0;
     if (percent !== previousPercent && message.progressId && tabId != null) {
-      await chrome.tabs.sendMessage(tabId, {type:'DOWNLOAD_PROGRESS', progressId:message.progressId, percent});
+      // Only a display: a page that does not answer must not hold up the download.
+      chrome.tabs.sendMessage(tabId, {type:'DOWNLOAD_PROGRESS', progressId:message.progressId, percent}).catch(() => {});
       previousPercent = percent;
     }
-    if (complete === ids.length) { await downloadLedger.reconcile(); return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'}; }
+    if (complete === ids.length) {
+      // Adding to the library can take the app a while; the file itself is saved already.
+      downloadLedger.reconcile().catch(console.warn);
+      return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'};
+    }
     if (Date.now() - lastChange >= 60000) break;
     await delay(600);
   }
@@ -603,7 +624,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       try {
         if (!isTraceCutMediaUrl(message.url)) throw new Error('不支持的媒体地址');
         const safeName = (message.filename || `video-${Date.now()}.mp4`).replace(/[<>:"/\\|?*]+/g, '_');
-        const downloadId = await chrome.downloads.download({
+        const downloadId = await namedDownload({
           url: message.url,
           filename: safeName,
           conflictAction: 'uniquify'
@@ -667,7 +688,7 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
       if (!isTraceCutMediaUrl(raw)) throw new Error('平台媒体地址不受支持');
       const ext = images ? FBIGParser.imageUrlExtension(raw) || 'jpg' : 'mp4';
       const stem = FBIGParser.safeFileStem(work.title,80) || FBIGParser.extractTargetId(url) || '作品';
-      const id = await chrome.downloads.download({url:raw,filename:stem+'-'+(index+1)+'.'+ext,conflictAction:'uniquify'});
+      const id = await namedDownload({url:raw,filename:stem+'-'+(index+1)+'.'+ext,conflictAction:'uniquify'});
       files.push({index,id});
     }
     result = {ok:true,downloads:files};

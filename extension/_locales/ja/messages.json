@@ -23,6 +23,42 @@
   "metaLess": {
     "message": "閉じる"
   },
+  "anTypical": {
+    "message": "普段の再生"
+  },
+  "anEngagement": {
+    "message": "エンゲージ率"
+  },
+  "anReach": {
+    "message": "再生/フォロワー"
+  },
+  "anPace": {
+    "message": "投稿間隔"
+  },
+  "anDays": {
+    "message": "$1日ごと"
+  },
+  "anBest": {
+    "message": "最高再生"
+  },
+  "anSample": {
+    "message": "直近$1件から計算"
+  },
+  "anTimes": {
+    "message": "普段の$1倍"
+  },
+  "metaLikes": {
+    "message": "いいね $1"
+  },
+  "metaComments": {
+    "message": "コメント $1"
+  },
+  "metaHourly": {
+    "message": "1時間あたりの平均再生数：再生数÷公開からの時間"
+  },
+  "metaViewsLater": {
+    "message": "再生数は後で再取得"
+  },
   "metaPublished": {
     "message": "公開日 $1"
   },

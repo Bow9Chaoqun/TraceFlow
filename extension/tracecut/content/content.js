@@ -25,6 +25,7 @@
   let lastUrl = location.href;
   let lastTikTokId = null;
   let lastXId = null;
+  let lastMetaId = null;
   let lastDouyinId = null;
   let lastKuaishouId = null;
   let lastResult = null;
@@ -106,7 +107,7 @@
     const visibleLink = findMostVisibleElement(
       document.querySelectorAll('a[href*="/short-video/"], a[href*="/video/"]')
     );
-    if (visibleLink?.href) {
+    if (visibleLink?.href && fillsScreen(visibleLink)) {
       const kid = FBIGParser.extractTargetId(visibleLink.href);
       if (kid) return { id: kid, url: visibleLink.href };
     }
@@ -132,16 +133,60 @@
     return null;
   }
 
+  // In a grid of covers no work is the open one; previews that start under the pointer must not take over the panel.
+  function fillsScreen(element) {
+    const box = element.closest('[data-e2e="recommend-list-item-container"], article, [id^="xgwrapper-"]') || element;
+    return Math.max(element.getBoundingClientRect().height, box.getBoundingClientRect().height) >= innerHeight * 0.45;
+  }
+
+  // Lists of covers have no current work, however large a cover is. In the feed a work counts once it has
+  // stayed for a moment, so that scrolling past several does not make the panel jump between them.
+  const steadyTikTok = { page: '', shown: undefined, next: null, since: 0 };
   function detectActiveTikTokContext() {
     const directId = FBIGParser.extractTargetId(location.href);
     if (directId) {
       return { id: directId, url: location.href };
     }
+    if (/^\/(?:[a-z]{2}(?:-[A-Za-z]+)?\/)?(?:explore|search|tag|music|discover|channel|shop|@[\w.]+)(?:\/|$)/.test(location.pathname)) return null;
+    return steadyWork(findActiveTikTokWork());
+  }
+  function steadyWork(found) {
+    if (steadyTikTok.page !== location.pathname || steadyTikTok.shown === undefined) {
+      Object.assign(steadyTikTok, { page: location.pathname, shown: found || undefined, next: null });
+      return found;
+    }
+    if (found?.id === steadyTikTok.shown.id) {
+      steadyTikTok.next = null;
+      return steadyTikTok.shown;
+    }
+    // Between two works nothing may be found for a while: the last one stays.
+    if (!found) return steadyTikTok.shown;
+    if (steadyTikTok.next !== found.id) Object.assign(steadyTikTok, { next: found.id, since: Date.now() });
+    if (Date.now() - steadyTikTok.since < 700) return steadyTikTok.shown;
+    Object.assign(steadyTikTok, { shown: found, next: null });
+    return found;
+  }
+
+  // On the Instagram and Facebook home feeds: the post across the middle of the screen.
+  function detectActiveMetaContext() {
+    if (!supportsMetaPlayCounts || FBIGParser.extractTargetId(location.href) || !/^\/(?:home\.php|watch\/?)?$/.test(location.pathname)) return null;
+    let found = null;
+    for (const [post, id] of feedPosts) {
+      if (!post.isConnected || !id || !idCache.has(id) || metaPlatform === 'facebook' && !facebookVideos.has(id)) continue;
+      const { top, bottom } = post.getBoundingClientRect();
+      if (top <= innerHeight / 2 && bottom >= innerHeight / 2) {
+        found = { id, url: metaPlatform === 'instagram' ? `https://www.instagram.com/p/${id}/` : `https://www.facebook.com/reel/${id}` };
+      }
+    }
+    return steadyWork(found);
+  }
+
+  function findActiveTikTokWork() {
     const candidates = document.querySelectorAll(
       '[data-e2e="recommend-list-item-container"], article, video, [id^="xgwrapper-"], img[src*="photomode"], a[href*="/photo/"], a[href*="/video/"]'
     );
     const activeEl = findMostVisibleElement(candidates);
-    if (!activeEl) return null;
+    if (!activeEl || !fillsScreen(activeEl)) return null;
 
     let node = activeEl;
     for (let depth = 0; depth < 9 && node; depth++) {
@@ -203,6 +248,111 @@
     }
   }
 
+  // Notes the page has loaded in full, for downloading them without asking the site again.
+  const xiaohongshuNotes = new Map();
+  const xiaohongshuBlocks = (text) => FBIGParser.parseJsonBlocksFromText(/^\s*window\.__INITIAL_STATE__/.test(text) ? `<script>${text}</script>` : text);
+  function indexXiaohongshuNotes(text) {
+    if (!/masterUrl|master_url|imageList|image_list|originVideoKey|origin_video_key/.test(text)) return;
+    const stack = xiaohongshuBlocks(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      const card = node.note_card || node.noteCard;
+      const note = card || node;
+      const id = note.noteId || note.note_id || card && node.id;
+      const images = note.imageList || note.image_list;
+      const video = FBIGParser.xiaohongshuVideo(note);
+      if (!/^[\da-f]{24}$/i.test(id || '') || !(video || note.type !== 'video' && images?.length)) continue;
+      xiaohongshuNotes.set(id, { noteId: id, type: video ? 'video' : note.type, title: note.title || note.display_title || note.displayTitle, desc: note.desc, time: note.time, common: FBIGParser.xiaohongshuVideo(note, true), playing: video, imageList: images });
+    }
+  }
+
+  // Last resort: what the player of the open note is loading. Only when that is clear, one video since the note was opened.
+  const xiaohongshuLoads = []; // { url, at }
+  let xiaohongshuOpened = 0;
+  if (FBIGParser.detectPlatform(location.href) === 'xiaohongshu') {
+    try {
+      new PerformanceObserver((list) => {
+        for (const { name, startTime } of list.getEntries()) {
+          if (/^https?:\/\/[\w.-]+\.xhscdn\.com\/[^?]*(?:\.mp4|\/stream\/)/.test(name)) xiaohongshuLoads.push({ url: name.replace(/^http:/, 'https:'), at: startTime });
+        }
+        xiaohongshuLoads.splice(0, xiaohongshuLoads.length - 200);
+      }).observe({ type: 'resource', buffered: true });
+    } catch { /* The note's own data is the usual way. */ }
+    window.addEventListener('traceflow-url-change', () => { xiaohongshuOpened = performance.now(); });
+  }
+  function playingXiaohongshuNote(id) {
+    if (FBIGParser.extractTargetId(location.href) !== id) return null;
+    const player = findMostVisibleElement(document.querySelectorAll('video'));
+    if (!player) return null;
+    const direct = [player.currentSrc, ...Array.from(player.querySelectorAll('source'), (source) => source.src)].find((src) => /^https:\/\/[\w.-]+\.xhscdn\.com\//.test(src || ''));
+    const loads = new Map(xiaohongshuLoads.filter(({ at }) => at >= xiaohongshuOpened).map(({ url }) => [new URL(url).pathname, url]));
+    const playing = direct || (loads.size === 1 ? [...loads.values()][0] : null);
+    return playing && { noteId: id, type: 'video', title: workStatsById.get(id)?.title || '', time: idCache.get(id)?.unix, playing };
+  }
+
+  // Who is signed in on Xiaohongshu ("user/me"), and the numbers shown on that person's own page. Nothing is asked
+  // for: followers are known once the own page has been opened, and are remembered on this computer.
+  const XIAOHONGSHU_ME_KEY = 'xiaohongshu_me'; // { id, at, info }
+  let xiaohongshuMe = null;
+  function indexXiaohongshuAccount(text) {
+    if (!/red_id|redId|basicInfo|basic_info/.test(text)) return false;
+    let changed = false;
+    const stack = xiaohongshuBlocks(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      if (node.guest === false && typeof node.nickname === 'string' && node.nickname && /^[\da-f]{24}$/i.test(node.user_id || '')) {
+        const picture = node.images || node.imageb;
+        const next = { name: node.nickname.slice(0, 60), key: node.user_id, avatar: /^https?:\/\//.test(picture || '') ? picture.replace(/^http:/, 'https:') : '' };
+        if (pageAccount?.key !== next.key || pageAccount.name !== next.name) { pageAccount = next; changed = true; }
+        const known = xiaohongshuMe?.id === next.key ? xiaohongshuMe.info : null;
+        const own = { ...known, name: next.name, ...(node.red_id ? { handle: String(node.red_id) } : {}), ...(node.desc ? { bio: node.desc } : {}) };
+        if (JSON.stringify(authors.get(next.key)) !== JSON.stringify(own)) { authors.set(next.key, own); changed = true; }
+      }
+    }
+    // A profile page names its owner in the address; its data does not repeat the number.
+    const viewed = /^\/user\/profile\/([\da-f]{24})/i.exec(location.pathname)?.[1];
+    if (!viewed) return changed;
+    for (const [, info] of FBIGParser.workAuthors(text, 'xiaohongshu')) {
+      if (viewed === pageAccount?.key && info.name !== pageAccount.name) continue;
+      authors.set(viewed, info);
+      changed = true;
+      if (viewed === pageAccount?.key) {
+        xiaohongshuMe = { id: viewed, at: Date.now(), info };
+        chrome.storage?.local?.set({ [XIAOHONGSHU_ME_KEY]: xiaohongshuMe }).catch(() => {});
+      }
+    }
+    return changed;
+  }
+
+  // Douyin sends followers and plays with some answers and leaves them out of others. What has been seen is kept on
+  // this computer, so that it does not vanish with a reload: plays for a day, followers for a week.
+  const DOUYIN_SEEN_KEY = 'douyin_seen'; // { authors: { key: [at, info] }, plays: { id: [at, count] } }
+  const douyinSeen = { authors: {}, plays: {} };
+  let douyinSaving = null;
+  const freshDouyin = (records, days, most) => Object.fromEntries(Object.entries(records || {})
+    .filter(([, record]) => Date.now() - record?.[0] < days * 86400000).sort((a, b) => a[1][0] - b[1][0]).slice(-most));
+  function rememberDouyin(kind, key, value) {
+    douyinSeen[kind][key] = [Date.now(), value];
+    douyinSaving ??= setTimeout(async () => {
+      douyinSaving = null;
+      try {
+        const saved = (await chrome.storage.local.get(DOUYIN_SEEN_KEY))[DOUYIN_SEEN_KEY] || {};
+        await chrome.storage.local.set({ [DOUYIN_SEEN_KEY]: {
+          authors: freshDouyin({ ...saved.authors, ...douyinSeen.authors }, 7, 500), plays: freshDouyin({ ...saved.plays, ...douyinSeen.plays }, 1, 1000) } });
+      } catch { /* Only means that a reload shows less. */ }
+    }, 1500);
+  }
+  if (FBIGParser.detectPlatform(location.href) === 'douyin') chrome.storage?.local?.get(DOUYIN_SEEN_KEY).then((data) => {
+    for (const [key, [, info]] of Object.entries(freshDouyin(data?.[DOUYIN_SEEN_KEY]?.authors, 7, 500))) authors.set(key, { ...info, ...authors.get(key) });
+    for (const [id, [, plays]] of Object.entries(freshDouyin(data?.[DOUYIN_SEEN_KEY]?.plays, 1, 1000))) workStatsById.set(id, { plays, ...workStatsById.get(id) });
+    scheduleScan(150);
+    schedulePlatformCards();
+  }).catch(() => {});
+
   function indexPayload(text) {
     if (!text) return false;
     let changed = false;
@@ -215,6 +365,12 @@
         changed = true;
       }
       if (workId) authorOfWork.set(workId, key);
+      if (platform === 'douyin' && info.followers) rememberDouyin('authors', key, info);
+    }
+    if (platform === 'instagram') for (const [name, number] of FBIGParser.instagramUserIds(text)) instagramUsers.set(name, number);
+    if (platform === 'xiaohongshu') {
+      if (indexXiaohongshuAccount(text)) changed = true;
+      indexXiaohongshuNotes(text);
     }
     for (const [workId, next] of FBIGParser.workStats(text, platform)) {
       const known = workStatsById.get(workId) || {};
@@ -226,6 +382,7 @@
         changed = true;
       }
       workStatsById.set(workId, known);
+      if (platform === 'douyin' && next.plays) rememberDouyin('plays', workId, next.plays);
     }
     const localMedia = FBIGParser.usesLocalMedia(platform);
     const meta = platform === 'instagram' || platform === 'facebook';
@@ -318,53 +475,353 @@
   // each page once and one at a time, and stop for good when Instagram pushes back.
   const instagramVideoAuthors = new Map();
   const facebookVideos = new Set();
+  let feedPosts = new Map(); // post element -> work ID
   const instagramPages = new Map();
-  const instagramQueue = [];
+  const instagramUsers = new Map(); // username -> account number
+  // Only whether someone is signed in, and as whom; Instagram sets this cookie for its own pages to read.
+  const instagramViewer = metaPlatform === 'instagram' ? /(?:^|;\s*)ds_user_id=(\d+)/.exec(document.cookie)?.[1] || null : null;
+  const instagramQueue = new Map(); // path -> distance from the screen; the nearest is read first
   const INSTAGRAM_DATES_KEY = 'instagram_dates';
-  let instagramBusy = false;
+  const instagramRunning = { work: 0, author: 0 };
+  let instagramTimes = [];
   let instagramBlocked = false;
 
-  function requestInstagramPage(path, first = false) {
-    if (instagramBlocked || instagramPages.has(path) || instagramPages.size >= 80) return;
-    instagramPages.set(path, 'waiting');
-    if (first) instagramQueue.unshift(path); else instagramQueue.push(path);
-    runInstagramQueue();
+  // Facebook posts name their author but say nothing about them. The author's public "Videos" tab has the
+  // followers and the latest videos' plays; it is read without the visitor's account, once a day per author.
+  const facebookPages = new Map();
+  const facebookQueue = [];
+  let facebookBusy = false;
+  let facebookRefusals = 0;
+  function facebookPostAuthor(article) {
+    for (const link of article.querySelectorAll('h2 a[href], h3 a[href], h4 a[href]')) {
+      const key = FBIGParser.profileKey(link.href)?.split('/')[1];
+      if (key) return key;
+    }
+    return '';
+  }
+  async function requestFacebookAuthor(author) {
+    if (facebookPages.has(author) || facebookPages.size >= 300) return;
+    facebookPages.set(author, 'waiting');
+    facebookQueue.push(author);
+    if (facebookBusy) return;
+    facebookBusy = true;
+    await instagramDatesLoaded;
+    while (facebookQueue.length && facebookRefusals < 5 && chrome.runtime?.id) {
+      const next = facebookQueue.shift();
+      if (authors.has(next)) continue;
+      try {
+        const path = /^\d+$/.test(next) ? `/profile.php?id=${next}&sk=videos` : `/${next}/videos/`;
+        const response = await fetch(path, { credentials: 'omit', headers: { Accept: 'text/html,application/xhtml+xml' }, signal: AbortSignal.timeout(15000) });
+        // Private people have no public page: that ends in a sign-in page, and so does being refused.
+        const refused = !response.ok || /\/(?:login|checkpoint)/.test(response.url);
+        facebookRefusals = response.status === 429 ? 5 : refused ? facebookRefusals + 1 : 0;
+        const page = refused ? null : FBIGParser.facebookPage(await response.text());
+        if (page) {
+          // The same page can be linked by name and by number: both then share one entry and its works.
+          const twin = authorOfWork.get(page.works[0]?.id);
+          const same = twin && twin !== next && authors.get(twin)?.name === page.info.name;
+          authors.set(next, same ? authors.get(twin) : { ...page.info, ...(/^\d+$/.test(next) ? {} : { handle: '@' + next }) });
+          for (const { id, plays, unix, likes } of page.works) {
+            if (!same) authorOfWork.set(id, next);
+            if (!metaPlayCounts.has(id)) metaPlayCounts.set(id, { count: plays, priority: 1 });
+            if (!idCache.has(id)) idCache.set(id, FBIGParser.formatDateResult(unix, '作品发布时间 (ID匹配)'));
+            if (likes != null) workStatsById.set(id, { ...workStatsById.get(id), likes });
+          }
+          if (!same) rememberAuthor(next);
+          scheduleMetaCards();
+          scheduleScan(150);
+        }
+      } catch { /* Offline or slow: the post keeps what it has. */ }
+      facebookPages.set(next, 'done');
+      if (facebookQueue.length) await sleep(1500);
+    }
+    facebookBusy = false;
   }
 
-  async function runInstagramQueue() {
-    if (instagramBusy) return;
-    instagramBusy = true;
-    await instagramDatesLoaded;
-    while (instagramQueue.length && !instagramBlocked && chrome.runtime?.id) {
-      const path = instagramQueue.shift();
-      const work = /^\/p\/([\w-]+)\/$/.exec(path)?.[1];
-      const needed = !work || !idCache.has(work);
-      if (needed) {
-        try {
-          // The data is embedded only when an HTML page is asked for.
-          const response = await fetch(path, {
-            credentials: 'include', headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(15000)
-          });
-          if (response.status === 429 || /\/(?:accounts\/login|challenge|checkpoint)/.test(response.url)) instagramBlocked = true;
-          else if (response.ok) {
-            const html = await response.text();
-            indexMetaPlayCounts(html, 'instagram', false);
-            indexPayload(html);
-            if (idCache.has(work)) rememberInstagramDate(work);
-          }
-        } catch { /* Offline or slow: the card keeps what it has. */ }
-      }
-      instagramPages.set(path, 'done');
-      scheduleMetaCards();
-      if (needed && instagramQueue.length) await sleep(1000);
+  // Who posted a feed post: the first profile link in its header.
+  function instagramPostAuthor(article) {
+    for (const link of article.querySelectorAll('a[href^="/"]')) {
+      const name = /^\/([\w.]{2,30})\/$/.exec(link.getAttribute('href'))?.[1];
+      if (name && FBIGParser.profileKey(link.href)) return name.toLowerCase();
     }
-    instagramBusy = false;
+    return '';
+  }
+  // Lists give photos no likes or comments; those come with the work itself. Hidden likes leave only comments.
+  const instagramPhotos = new Set();
+  const lacksPhotoStats = (id) => instagramPhotos.has(id) && !instagramVideoAuthors.has(id) && !workStatsById.has(id);
+  const instagramLacks = (id) => !idCache.has(id) || lacksPhotoStats(id) || instagramVideoAuthors.has(id) && !metaPlayCounts.has(id);
+  // Instagram answers "wait a few minutes" now and then. That is a pause, not the end: the rest waits and goes on by itself.
+  let instagramPausedUntil = 0;
+  let instagramPauses = 0;
+  const instagramPaused = () => Date.now() < instagramPausedUntil;
+  const instagramRetries = new Map(); // path -> { tries, at }
+
+  function requestInstagramPage(path, distance = 0) {
+    if (instagramBlocked || Date.now() < instagramRetries.get(path)?.at) return;
+    if (instagramPages.get(path) === 'waiting') {
+      if (instagramQueue.has(path)) instagramQueue.set(path, distance);
+      return;
+    }
+    if (instagramPages.has(path) || instagramPages.size >= 400) return;
+    instagramPages.set(path, 'waiting');
+    instagramQueue.set(path, distance);
+    // Single works are small answers, authors are whole pages: neither waits for the other.
+    if (instagramWork(path)) { runInstagramQueue('work', 1); } else runInstagramQueue('author', 1);
+  }
+  const instagramWork = (path) => /^\/p\/([\w-]+)\/$/.exec(path)?.[1];
+  // What has been scrolled past before its turn came gives up its place; it is asked for again on return.
+  function dropInstagramRequests(wanted) {
+    for (const path of instagramQueue.keys()) {
+      if (wanted.has(path) || instagramQueue.get(path) < 0) continue;
+      instagramQueue.delete(path);
+      instagramPages.delete(path);
+    }
+  }
+  function nextInstagramPage(kind) {
+    let next = null;
+    for (const [path, distance] of instagramQueue) {
+      if (Boolean(instagramWork(path)) === (kind === 'work') && (next === null || distance < instagramQueue.get(next))) next = path;
+    }
+    if (next !== null) instagramQueue.delete(next);
+    return next;
+  }
+  // One request at a time for the whole page, at least a second apart, and only while the page is looked at.
+  let instagramTurn = Promise.resolve();
+  let instagramLast = 0;
+  function instagramSlot() {
+    const turn = instagramTurn.then(async () => {
+      instagramTimes = instagramTimes.filter((time) => Date.now() - time < 60000);
+      const gap = instagramPauses ? 4000 : instagramTimes.length < 25 ? 1200 : 2500;
+      await sleep(Math.max(0, instagramLast + gap - Date.now()));
+      while (document.hidden && chrome.runtime?.id) await sleep(1000);
+      instagramLast = Date.now();
+      instagramTimes.push(instagramLast);
+    });
+    instagramTurn = turn;
+    return turn;
+  }
+  const INSTAGRAM_PAUSE_KEY = 'instagram_pause'; // { until, count }
+  const INSTAGRAM_LONGEST_PAUSE = 3600000;
+  function knowInstagramPause({ until, count } = {}) {
+    // Never longer than a pause can last, in case the clock was changed.
+    instagramPausedUntil = Math.max(instagramPausedUntil, Math.min(Number(until) || 0, Date.now() + INSTAGRAM_LONGEST_PAUSE));
+    instagramPauses = Math.max(instagramPauses, Number(count) || 0);
+  }
+  function pauseInstagram() {
+    if (instagramPaused()) return;
+    // Every new refusal within a few hours doubles the wait: 5, 10, 20, 40, 60 minutes.
+    if (Date.now() - instagramPausedUntil > 3 * 3600000) instagramPauses = 0;
+    instagramPausedUntil = Date.now() + Math.min(INSTAGRAM_LONGEST_PAUSE, 300000 * 2 ** instagramPauses++);
+    // Other tabs and the next page load wait as well.
+    chrome.storage?.local?.set({ [INSTAGRAM_PAUSE_KEY]: { until: instagramPausedUntil, count: instagramPauses } }).catch(() => {});
+    scheduleMetaCards();
+    scheduleScan(150);
+    setTimeout(() => { scheduleMetaCards(); scheduleScan(150); }, instagramPausedUntil - Date.now() + 100);
+  }
+  if (metaPlatform === 'instagram') chrome.storage?.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[INSTAGRAM_PAUSE_KEY]?.newValue) knowInstagramPause(changes[INSTAGRAM_PAUSE_KEY].newValue);
+  });
+
+  // Asks for one page or one work the way Instagram's own pages do. Returns its text, '' when there is
+  // nothing there, or null when it could not be read now.
+  async function readInstagram(path, headers) {
+    if (instagramPaused()) return null;
+    await instagramSlot();
+    if (instagramPaused()) return null;
+    let response;
+    try {
+      response = await fetch(path, { credentials: 'include', headers, signal: AbortSignal.timeout(15000) });
+      if (response.status === 429 || response.status === 401) {
+        pauseInstagram();
+        return null;
+      }
+      const refused = /\/accounts\/login/.test(response.url);
+      // A page that wants a check or a sign-in means stop; a data address that does is only that address.
+      if (refused && instagramViewer && !path.startsWith('/api/')) {
+        pauseInstagram();
+        return null;
+      }
+      if (/\/(?:challenge|checkpoint)/.test(response.url) || refused && !path.startsWith('/api/')) instagramBlocked = true;
+      if (instagramBlocked || refused) return '';
+      if (response.status >= 500) return null;
+      if (!response.ok) return '';
+      const text = await response.text();
+      return text;
+    } catch {
+      return null;
+    }
+  }
+
+  let instagramHtmlPages = 0;
+  // Both readers return false when the answer has to be asked for again.
+  async function readInstagramWork(id) {
+    const media = FBIGParser.instagramMediaId(id);
+    if (instagramViewer && media) {
+      const text = await readInstagramData('work', `/api/v1/media/${media}/info/`);
+      if (text === null) return false;
+      if (text) {
+        if (idCache.has(id)) rememberInstagramDate(id);
+        return true;
+      }
+    }
+    // The page has the time but no play count.
+    if (!instagramBlocked && (!idCache.has(id) || lacksPhotoStats(id)) && instagramHtmlPages++ < 150) {
+      const text = await readInstagram(`/p/${id}/`, { Accept: 'text/html' });
+      if (text === null) return false;
+      indexInstagram(text);
+    }
+    if (idCache.has(id)) rememberInstagramDate(id);
+    return true;
+  }
+  function indexInstagram(text) {
+    if (!text) return;
+    indexMetaPlayCounts(text, 'instagram', false);
+    indexPayload(text);
+  }
+
+  // Signed out, an author's page has the followers and the latest plays. Signed in it has neither (they load
+  // when the pointer rests on the avatar), so then the same details are asked for directly.
+  // One work or person can be private or gone. Only an address that fails for several in a row is given up.
+  const instagramFailures = {};
+  async function readInstagramData(kind, path) {
+    if (instagramBlocked || instagramFailures[kind] >= 5) return '';
+    const text = await readInstagram(path, { 'X-IG-App-ID': '936619743392459', 'X-Requested-With': 'XMLHttpRequest' });
+    if (text === null) return null;
+    if (!/^\s*\{/.test(text)) { instagramFailures[kind] = (instagramFailures[kind] || 0) + 1; return ''; }
+    instagramFailures[kind] = 0;
+    indexInstagram(text);
+    return text;
+  }
+  const instagramListed = new Set();
+  async function readInstagramAuthor(path) {
+    const author = /^\/([\w.]+)\/reels\/$/.exec(path)?.[1].toLowerCase();
+    const claim = (source) => {
+      for (const [id, entry] of FBIGParser.metaVideoPlayCounts(source || '', 'instagram')) if (entry) authorOfWork.set(id, author);
+    };
+    let complete = true;
+    const seen = (text) => { if (text === null) complete = false; return text; };
+    if (author && instagramViewer) {
+      const details = async () => {
+        const number = instagramUsers.get(author);
+        if (number) seen(await readInstagramData('info', `/api/v1/users/${number}/info/`));
+        if (complete && !authors.has(author)) seen(await readInstagramData('profile', `/api/v1/users/web_profile_info/?username=${author}`));
+        scheduleMetaCards();
+      };
+      const latest = async () => {
+        let text = seen(await readInstagramData('latest', `/api/v1/feed/user/${author}/username/?count=12`));
+        const number = instagramUsers.get(author);
+        if (text === '' && number) text = seen(await readInstagramData('feed', `/api/v1/feed/user/${number}/?count=12`));
+        claim(text);
+        // A work that is not among them need not wait for the followers.
+        instagramListed.add(author);
+        scheduleMetaCards();
+      };
+      // Plays first, followers second.
+      await Promise.all([latest(), details()]);
+      // The number may have come with the works only.
+      if (complete && !authors.has(author) && instagramUsers.has(author)) await details();
+      if (!complete) return false;
+    }
+    if (!author || !authors.has(author)) {
+      const text = seen(await readInstagram(path, { Accept: 'text/html' }));
+      if (text === null) return false;
+      indexInstagram(text);
+      if (author) claim(text);
+    }
+    if (author && author !== pageAccount?.key) rememberAuthor(author);
+    if (author && (author === pageAccount?.key || author === FBIGParser.profileKey(location.href)?.split('/')[1])) scheduleScan(150);
+    return true;
+  }
+
+  // The signed-in account's own numbers, for the panel. They are kept in memory only.
+  let myAccountAsked = false;
+  async function loadMyAccount() {
+    if (!instagramViewer) return;
+    if (myAccountAsked) {
+      // Asked before but not answered, for example during a pause: ask again.
+      if (pageAccount?.key && !authors.has(pageAccount.key)) requestInstagramPage(`/${pageAccount.key}/reels/`, -1);
+      return;
+    }
+    myAccountAsked = true;
+    if (!readAccount('instagram')) {
+      const text = await readInstagramData('info', `/api/v1/users/${instagramViewer}/info/`);
+      if (text === null) {
+        myAccountAsked = false;
+        setTimeout(scheduleScan, Math.max(5000, instagramPausedUntil - Date.now()));
+        return;
+      }
+      try {
+        const user = JSON.parse(text).user;
+        if (user?.username) pageAccount = { name: user.username, key: user.username.toLowerCase(), avatar: /^https:\/\//.test(user.profile_pic_url || '') ? user.profile_pic_url : '' };
+      } catch { return; }
+    }
+    if (!pageAccount?.key) return;
+    instagramUsers.set(pageAccount.key, instagramViewer);
+    requestInstagramPage(`/${pageAccount.key}/reels/`, -1);
+    scheduleScan(150);
+  }
+
+  async function runInstagramQueue(kind, limit) {
+    if (instagramRunning[kind] >= limit) return;
+    instagramRunning[kind] += 1;
+    await instagramDatesLoaded;
+    while (!instagramBlocked && chrome.runtime?.id) {
+      if (instagramPaused() && instagramQueue.size) { await sleep(1000); continue; }
+      const path = nextInstagramPage(kind);
+      if (path === null) break;
+      const work = instagramWork(path);
+      const needed = work ? instagramLacks(work) : instagramHtmlPages++ < 150;
+      let read = true;
+      // Pages embed their data only when HTML is asked for.
+      if (needed) read = await (work ? readInstagramWork(work) : readInstagramAuthor(path)).catch(() => false);
+      const tries = (instagramRetries.get(path)?.tries || 0) + 1;
+      if (read || tries > 4) {
+        instagramPages.set(path, 'done');
+        instagramRetries.delete(path);
+      } else {
+        const at = Math.max(instagramPausedUntil, Date.now() + 5000 * tries);
+        instagramRetries.set(path, { tries, at });
+        instagramPages.delete(path);
+        setTimeout(() => { scheduleMetaCards(); scheduleScan(); }, at - Date.now() + 50);
+      }
+      scheduleMetaCards();
+    }
+    instagramRunning[kind] -= 1;
+  }
+
+  // An author's page is kept for a day, so that scrolling past the same people does not read it again.
+  const AUTHORS_KEY = `${metaPlatform}_authors`;
+  async function rememberAuthor(author) {
+    if (!authors.has(author)) return;
+    const works = [...authorOfWork].filter(([id, key]) => key === author && typeof metaPlayCounts.get(id)?.count === 'number').slice(-24)
+      .map(([id]) => [id, metaPlayCounts.get(id).count, workStatsById.get(id)?.likes ?? null, workStatsById.get(id)?.comments ?? null, idCache.get(id)?.unix ?? null]);
+    try {
+      const saved = (await chrome.storage.local.get(AUTHORS_KEY))[AUTHORS_KEY] || {};
+      delete saved[author];
+      const entries = Object.entries({ ...saved, [author]: { at: Date.now(), full: metaPlatform === 'facebook' || works.length >= 3 || !instagramViewer, info: authors.get(author), works } }).slice(-200);
+      await chrome.storage.local.set({ [AUTHORS_KEY]: Object.fromEntries(entries) });
+    } catch { /* Only costs one more read next time. */ }
   }
 
   // Publication times never change, so a work's page is read once and not again on the next visit.
-  const instagramDatesLoaded = metaPlatform !== 'instagram' ? null : (async () => {
+  const instagramDatesLoaded = metaPlatform !== 'instagram' && metaPlatform !== 'facebook' ? null : (async () => {
     try {
-      const saved = (await chrome.storage.local.get(INSTAGRAM_DATES_KEY))[INSTAGRAM_DATES_KEY] || {};
+      const store = await chrome.storage.local.get([INSTAGRAM_DATES_KEY, AUTHORS_KEY, 'instagram_pause']);
+      if (metaPlatform === 'instagram') knowInstagramPause(store.instagram_pause);
+      for (const [author, entry] of Object.entries(store[AUTHORS_KEY] || {})) {
+        if (!(Date.now() - entry?.at < 86400000)) continue;
+        if (!authors.has(author)) authors.set(author, entry.info);
+        for (const [id, plays, likes, comments, unix] of entry.works || []) {
+          authorOfWork.set(id, author);
+          if (!metaPlayCounts.has(id)) metaPlayCounts.set(id, { count: plays, priority: 1 });
+          if (!workStatsById.has(id)) workStatsById.set(id, { ...(likes != null ? { likes } : {}), ...(comments != null ? { comments } : {}) });
+          if (unix && !idCache.has(id)) idCache.set(id, FBIGParser.formatDateResult(unix, '作品发布时间 (ID匹配)'));
+        }
+        if (!entry.full) continue;
+        if (metaPlatform === 'facebook') facebookPages.set(author, 'done');
+        else instagramPages.set(`/${author}/reels/`, 'done');
+      }
+      const saved = store[INSTAGRAM_DATES_KEY] || {};
       for (const [id, unix] of Object.entries(saved)) {
         const date = FBIGParser.formatDateResult(unix, '作品发布时间 (ID匹配)');
         if (date && !idCache.has(id)) idCache.set(id, date);
@@ -383,8 +840,8 @@
   function loadProfilePages() {
     const profile = FBIGParser.profileKey(location.href)?.split('/')[1];
     if (!profile) return;
-    if (/\/reels\/?$/.test(location.pathname)) requestInstagramPage(`/${profile}/`, true);
-    else requestInstagramPage(`/${profile}/reels/`, true);
+    if (/\/reels\/?$/.test(location.pathname)) requestInstagramPage(`/${profile}/`, -1);
+    else requestInstagramPage(`/${profile}/reels/`, -1);
   }
 
   // Until the real time has been read, show the day estimated from the ID, marked with "~".
@@ -397,12 +854,15 @@
     return estimate && { ...estimate, label: '~' + estimate.dateStr, dateTimeStr: '~' + estimate.dateTimeStr };
   }
 
+  // Labels leave out the current year; the full time is in their tooltip.
+  const withoutThisYear = (label) => label.replace(new RegExp(`^(~?)${new Date().getFullYear()}-`), '$1');
+
   // Average plays per hour since publishing, e.g. "3.4K/h". Only from a real time and an exact count.
   function hourlyPlays(id, unix) {
     const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count ?? workStatsById.get(id)?.plays;
     const hours = (Date.now() / 1000 - unix) / 3600;
     if (typeof count !== 'number' || hours < 1 || count / hours < 1) return '';
-    return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count / hours) + '/h';
+    return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: count / hours < 1000 ? 0 : 1 }).format(count / hours) + '/h';
   }
 
   function formatMetaPlayCount(id) {
@@ -422,16 +882,22 @@
   const CARD_CSS = `
     [data-traceflow-meta-anchor] { position: relative; }
     .traceflow-work-meta {
-      display: inline-flex; flex-direction: column; gap: 2px; pointer-events: none; max-width: calc(100% - 12px); box-sizing: border-box;
-      background: rgba(18, 22, 29, .9); color: white; border-radius: 4px;
-      padding: 3px 6px; font: 600 12px/1.4 system-ui, sans-serif;
+      display: inline-flex; flex-flow: row wrap; gap: 4px; pointer-events: none; max-width: calc(100% - 12px); box-sizing: border-box;
+      color: white; font: 600 12px/18px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: none;
     }
+    /* On a cover: small separate pills, so that the picture stays visible around them.
+       No backdrop-filter: it gives every pill its own GPU layer, and long grids then go black while scrolling. */
+    a > .traceflow-work-meta > *, .is-tile > * {
+      display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box; padding: 2px 8px; border-radius: 999px;
+      background: rgba(15, 18, 24, .78);
+    }
+    .traceflow-work-meta svg { flex: none; }
     .traceflow-work-meta > * {
       display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     /* In a feed post: one quiet line in the page's own colours, not a box over the picture. */
     .traceflow-work-meta.is-post {
-      display: flex; flex-flow: row wrap; align-items: center; gap: 4px 14px; max-width: 100%;
+      display: flex; flex-flow: row wrap; align-items: center; gap: 4px 10px; max-width: 100%;
       padding: 8px 4px; border-radius: 0; background: none; color: inherit; font-size: 13px; font-weight: 500;
     }
     .is-post > * { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
@@ -441,10 +907,17 @@
       position: absolute; top: 6px; left: 6px; z-index: 2;
       inline-size: max-content; max-inline-size: var(--traceflow-meta-width, calc(100% - 12px));
     }
-    .is-tile { position: absolute; top: 6px; left: 6px; z-index: 2; flex-flow: row wrap; align-items: center; gap: 2px 6px; max-width: calc(100% - 12px); inline-size: max-content; font-variant-numeric: tabular-nums; }
+    .is-tile { position: absolute; top: 6px; left: 6px; z-index: 2; flex-flow: row wrap; align-items: center; gap: 2px 6px; max-width: calc(100% - 12px); inline-size: max-content; }
     .is-tile > .traceflow-rate { color: #ffb380; }
     .is-post:not(:first-child) { padding: 2px 0 6px; }
     .is-post.on-dark > .traceflow-rate { color: #ff9a4d; }
+    .is-post > .traceflow-rate { pointer-events: auto; cursor: help; }
+    .is-post b { font-weight: 700; }
+    .post-author .more { display: flex; align-items: center; gap: 10px; margin-top: 4px; min-width: 0; }
+    .post-author .more > a { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 45%; color: #1d9bf0; text-decoration: none; }
+    .post-author .more > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .post-author .more > button { flex: none; }
+    .post-author .intro { min-width: 0; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .is-post > .post-author { display: block; flex: 1 0 100%; min-width: 0; font-weight: 400; pointer-events: auto; }
     .post-author .author-line { display: flex; flex-flow: row wrap; align-items: center; gap: 3px 12px; }
     .author-line > span, .author-line > a { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; opacity: .75; color: inherit; text-decoration: none; }
@@ -455,6 +928,15 @@
     .post-author button { display: inline-flex; align-items: center; gap: 3px; height: 24px; margin: 0; padding: 0 10px; border: 1px solid rgba(128, 140, 150, .4); border-radius: 999px; font: inherit; font-size: 12px; color: inherit; background: rgba(128, 140, 150, .14); cursor: pointer; }
     .post-author button:hover { background: rgba(128, 140, 150, .28); }
     .post-author button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 1px; }
+    .times { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(128, 140, 150, .2); }
+    .times.is-high { color: #ff9a4d; background: rgba(247, 103, 7, .18); }
+    .times.is-low { color: #6cbcf5; background: rgba(29, 155, 240, .16); }
+    .analysis { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 10px 14px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(128, 140, 150, .3); }
+    .analysis div { min-width: 0; }
+    .analysis dt { font-size: 12px; opacity: .7; }
+    .analysis dd { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .analysis small { grid-column: 1 / -1; font-size: 12px; opacity: .65; }
+    .post-author .author-line > .times { opacity: 1; max-width: none; }
     .author-card { margin-top: 8px; padding: 12px 14px; border: 1px solid rgba(128, 140, 150, .35); border-radius: 14px; background: rgba(128, 140, 150, .08); cursor: default; }
     .author-card p { margin: 8px 0 0; font-size: 14px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
   `;
@@ -503,8 +985,73 @@
     }
     return line;
   }
+  // What an author usually gets, from the works of theirs seen on this page or on their own page.
+  function analyseAuthor(author, workId) {
+    const key = [...authors].find(([, info]) => info === author)?.[0];
+    const works = [...authorOfWork].filter(([, owner]) => owner === key).map(([id]) => {
+      const stats = workStatsById.get(id) || {};
+      const plays = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count ?? stats.plays;
+      const unix = idCache.get(id)?.unix ?? (metaPlatform === 'instagram' ? FBIGParser.extractInstagramIdUnix(id) : metaPlatform === 'x' ? FBIGParser.extractTwitterSnowflakeUnix(id) :
+        ['tiktok', 'douyin'].includes(metaPlatform) ? FBIGParser.extractTikTokSnowflakeUnix(id) : null);
+      return { id, plays, likes: stats.likes, comments: stats.comments, unix };
+    }).filter((work) => !String(work.id).startsWith('author-') && typeof work.plays === 'number' && work.plays > 0);
+    works.sort((a, b) => (b.unix || 0) - (a.unix || 0));
+    const others = works.filter((work) => work.id !== workId).slice(0, 30);
+    if (others.length < 3) return null;
+    const middle = (values) => { const sorted = [...values].sort((a, b) => a - b); const half = sorted.length >> 1; return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2; };
+    const typical = middle(others.map((work) => work.plays));
+    const rated = works.filter((work) => typeof work.likes === 'number');
+    const times = works.map((work) => work.unix).filter(Boolean).sort((a, b) => b - a);
+    const gaps = times.slice(1).map((time, index) => (times[index] - time) / 86400);
+    const current = works.find((work) => work.id === workId);
+    return {
+      count: others.length, typical, best: others.reduce((top, work) => work.plays > top.plays ? work : top),
+      engagement: rated.length >= 3 ? rated.reduce((sum, work) => sum + work.likes + (typeof work.comments === 'number' ? work.comments : 0), 0) / rated.reduce((sum, work) => sum + work.plays, 0) : null,
+      reach: typeof author.followers === 'number' && author.followers > 0 ? typical / author.followers : null,
+      days: gaps.length >= 3 ? middle(gaps) : null,
+      times: current ? current.plays / typical : null
+    };
+  }
+  const percent = (value) => `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`;
+  function paceText(days) {
+    if (days == null) return null;
+    const value = days < 1 ? '<1' : days.toFixed(days < 10 ? 1 : 0).replace(/\.0$/, '');
+    return message('anDays', value, `${value} 天一条`);
+  }
+  function timesLabel(times) {
+    const node = document.createElement('span');
+    node.className = `times ${times >= 1.5 ? 'is-high' : times <= 0.5 ? 'is-low' : ''}`;
+    const value = times >= 10 ? fullNumber.format(Math.round(times)) : times.toFixed(1);
+    node.textContent = message('anTimes', value, `平时的 ${value} 倍`);
+    return node;
+  }
+  function analysisGrid(found) {
+    const grid = document.createElement('dl');
+    grid.className = 'analysis';
+    const cell = (label, value) => {
+      if (value == null) return;
+      const box = document.createElement('div');
+      const name = document.createElement('dt');
+      const figure = document.createElement('dd');
+      name.textContent = label;
+      figure.append(value);
+      box.append(name, figure);
+      grid.append(box);
+    };
+    cell(message('anTypical', undefined, '平时播放'), compactNumber.format(found.typical));
+    cell(message('anBest', undefined, '最高播放'), compactNumber.format(found.best.plays));
+    cell(message('anEngagement', undefined, '互动率'), found.engagement == null ? null : percent(found.engagement));
+    cell(message('anReach', undefined, '播放占粉丝'), found.reach == null ? null : percent(found.reach));
+    cell(message('anPace', undefined, '更新频率'), paceText(found.days));
+    const note = document.createElement('small');
+    note.textContent = message('anSample', found.count, `按最近 ${found.count} 条作品计算`);
+    grid.append(note);
+    return grid;
+  }
+
   // Row under a feed post's date: short facts, with the exact numbers and the bio behind "more".
-  function postAuthor(key, author, refresh) {
+  function postAuthor(key, author, refresh, workId) {
+    const found = analyseAuthor(author, workId);
     const box = document.createElement('div');
     box.className = 'post-author';
     const open = openAuthors.has(key);
@@ -520,8 +1067,34 @@
       refresh();
     });
     const line = authorLine(author, false);
-    if (author.bio || author.joined) line.append(toggle);
-    box.append(line);
+    const fact = (label, value) => {
+      if (value == null) return;
+      const node = document.createElement('span');
+      const figure = document.createElement('b');
+      figure.textContent = value;
+      node.append(`${label} `, figure);
+      line.append(node);
+    };
+    if (found) {
+      fact(message('anTypical', undefined, '平时播放'), compactNumber.format(found.typical));
+      fact(message('anEngagement', undefined, '互动率'), found.engagement == null ? null : percent(found.engagement));
+      fact(message('anPace', undefined, '更新频率'), paceText(found.days));
+    }
+    if (!open) box.append(line);
+    // Last row: link, the start of the introduction, and the button that opens the rest.
+    const more = document.createElement('span');
+    more.className = 'more';
+    const site = line.querySelector('a');
+    if (site && !open) more.append(site);
+    if (author.bio && !openAuthors.has(key)) {
+      const intro = document.createElement('span');
+      intro.className = 'intro';
+      intro.textContent = author.bio.replace(/\s+/g, ' ');
+      intro.title = author.bio;
+      more.append(intro);
+    }
+    if (author.bio || author.joined || found) more.append(toggle);
+    if (more.childElementCount) box.append(more);
     if (open) {
       const card = document.createElement('div');
       card.className = 'author-card';
@@ -532,6 +1105,7 @@
         bio.textContent = author.bio;
         card.append(bio);
       }
+      if (found) card.append(analysisGrid(found));
       box.append(card);
     }
     return box;
@@ -547,6 +1121,18 @@
   const platformBadges = new Map();
   let platformCardFrame = null;
 
+  // A label needs a positioned box. Making one out of a plain wrapper is only safe while the cover does not hang
+  // on a box further out: such a cover would shrink to nothing. The label then hangs on that same outer box.
+  function canAnchor(card, cover) {
+    if (getComputedStyle(card).position !== 'static') return false;
+    for (let node = cover; node && node !== card; node = node.parentElement) {
+      const { position } = getComputedStyle(node);
+      if (position === 'relative' || position === 'sticky') return true;
+      if (position === 'absolute' || position === 'fixed') return card.contains(node.offsetParent) && node.offsetParent !== card;
+    }
+    return true;
+  }
+
   function schedulePlatformCards() {
     if (!PLATFORM_CARDS || platformCardFrame !== null) return;
     platformCardFrame = setTimeout(() => {
@@ -554,6 +1140,7 @@
       if (!chrome.runtime?.id) return;
       const cards = new Map();
       const hrefs = new Map();
+      const covers = new Map();
       for (const link of document.querySelectorAll(PLATFORM_CARDS)) {
         const id = FBIGParser.extractTargetId(link.href);
         if (!id || FBIGParser.detectPlatform(link.href) !== metaPlatform) continue;
@@ -570,7 +1157,10 @@
         const box = cover?.getBoundingClientRect();
         if (!box || box.width < 100 || box.height < 100) continue;
         const card = getComputedStyle(link).display === 'inline' && cover.parentElement !== link ? cover.parentElement : link;
-        if (![...cards].some(([other, known]) => known === id && other.parentElement === card.parentElement)) cards.set(card, id);
+        if (![...cards].some(([other, known]) => known === id && other.parentElement === card.parentElement)) {
+          cards.set(card, id);
+          covers.set(card, cover);
+        }
       }
       for (const [card, badge] of platformBadges) {
         if (card.isConnected && cards.get(card) && badge.dataset.work === cards.get(card)) continue;
@@ -589,7 +1179,7 @@
         const rate = hourlyPlays(id, unix);
         const author = inPost && authorFor(id, hrefs.get(card));
         const authorKey = author && (author.handle || author.name);
-        const shown = JSON.stringify([date.dateTimeStr, views, rate, author, openAuthors.has(authorKey)]);
+        const shown = JSON.stringify([date.dateTimeStr, views, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
         let badge = platformBadges.get(card);
         if (badge?.isConnected && badge.dataset.shown === shown) continue;
         if (!metaCardStyle) {
@@ -609,19 +1199,26 @@
           if (iconName) node.prepend(drawPanelIcon(iconName, 15));
           return node;
         };
-        const when = date.dateTimeStr.slice(0, 16);
+        const when = withoutThisYear(date.dateTimeStr.slice(0, 16));
         const rows = [item('', inPost ? chrome.i18n?.getMessage('metaPublished', [when]) || `发布于 ${when}` : when, inPost && 'calendar')];
         if (views != null) {
           const value = typeof views === 'number' ? metaPlayNumber.format(views) : views;
           rows.push(item('', chrome.i18n?.getMessage('metaViews', [value]) || `浏览量 ${value}`, 'view'));
         }
-        if (rate) rows.push(item('traceflow-rate', rate));
+        if (rate) {
+          const pace = item('traceflow-rate', rate);
+          pace.title = message('metaHourly', undefined, '平均每小时播放：播放量除以发布至今的小时数');
+          rows.push(pace);
+        }
         badge.classList.toggle('on-dark', inPost && isDarkPage());
-        if (author) rows.push(postAuthor(authorKey, author, schedulePlatformCards));
+        const times = author ? analyseAuthor(author, id)?.times : null;
+        if (times != null) rows.push(timesLabel(times));
+        if (author) rows.push(postAuthor(authorKey, author, schedulePlatformCards, id));
         badge.replaceChildren(...rows);
         badge.dataset.shown = shown;
+        badge.title = date.dateTimeStr;
         badge.dataset.work = id;
-        if (!inPost && getComputedStyle(card).position === 'static') card.setAttribute('data-traceflow-meta-anchor', '');
+        if (!inPost && canAnchor(card, covers.get(card))) card.setAttribute('data-traceflow-meta-anchor', '');
         if (inPost) {
           // Under the author's name: the header row is the outermost block that still excludes the action bar.
           let header = card.querySelector('[data-testid="User-Name"]');
@@ -646,7 +1243,7 @@
     if (metaCardFrame !== null) return;
     metaCardFrame = requestAnimationFrame(() => {
       metaCardFrame = null;
-      if (!chrome.runtime?.id || (metaPlatform !== 'instagram' && !metaPlayCounts.size && !idCache.size)) return;
+      if (!chrome.runtime?.id || !supportsMetaPlayCounts) return;
       const cards = new Map();
       const staticAnchors = new Set();
       const instagramCoverWidths = new Map();
@@ -660,8 +1257,11 @@
         const thumbnail = link.querySelector('img, video, [role="img"], [style*="background-image"]') ||
           (getComputedStyle(link).backgroundImage !== 'none' ? link :
             Array.from(link.children).find(child => !child.classList.contains('traceflow-work-meta') && getComputedStyle(child).backgroundImage !== 'none'));
-        const article = link.closest('article, [role="article"]');
-        const card = thumbnail ? link : article?.querySelector('video') ? article : null;
+        const article = link.closest('article, [role="article"], [aria-posinset]');
+        // Photos in the Instagram feed are not linked; the link around the post's age names the post.
+        const names = metaPlatform === 'instagram' && article && link.querySelector('time');
+        const card = thumbnail ? link : names || article?.querySelector('video') ? article : null;
+        if (metaPlatform === 'instagram' && card === article && article?.querySelector('video') && !instagramVideoAuthors.has(id)) instagramVideoAuthors.set(id, '');
         if (card) {
           if (card.tagName === 'A') {
             const style = getComputedStyle(card);
@@ -672,7 +1272,7 @@
               const coverWidth = Math.max(linkWidth, thumbnail.getBoundingClientRect().width);
               const width = coverWidth > 12 ? coverWidth : card.parentElement?.getBoundingClientRect().width;
               instagramCoverWidths.set(card, width > 12 ? `${width - 12}px` : 'calc(100svw - 12px)');
-            } else if (style.position === 'static') {
+            } else if (card.hasAttribute('data-traceflow-meta-anchor') || canAnchor(card, thumbnail)) {
               staticAnchors.add(card);
             }
           }
@@ -684,31 +1284,69 @@
       // and the same work must not be labelled twice. Posts linking several works keep separate labels.
       const posts = new Map();
       for (const [card, id] of cards) {
-        const article = card.tagName === 'A' && card.closest('article, [role="article"]');
+        const article = card.tagName === 'A' && card.closest('article, [role="article"], [aria-posinset]');
         if (!article || !id) continue;
         const previews = posts.get(article) || new Map();
         if (previews.has(id)) cards.delete(card); else previews.set(id, card);
         posts.set(article, previews);
       }
       for (const [article, previews] of posts) {
-        const [[id, preview]] = previews;
-        if (previews.size > 1 || cards.has(article) && cards.get(article) !== id) continue;
-        cards.delete(preview);
+        const named = metaPlatform === 'instagram' && FBIGParser.extractTargetId(article.querySelector('a[href] time')?.closest('a').href);
+        const id = named || [...previews.keys()][0];
+        if (!named && (previews.size > 1 || cards.has(article) && cards.get(article) !== id)) continue;
+        for (const preview of previews.values()) cards.delete(preview);
         cards.set(article, id);
       }
+      feedPosts = new Map([...cards].filter(([card, id]) => card.tagName !== 'A' && id));
       if (metaPlatform === 'instagram') {
+        const wanted = new Set();
         for (const [card, id] of cards) {
           if (!id) continue;
           const { top, bottom } = card.getBoundingClientRect();
-          if (bottom < 0 || top > innerHeight) continue;
+          // Read a little ahead, so that the next posts are ready when they come into view.
+          const ahead = card.tagName === 'A' ? 0 : 0.7;
+          if (bottom < 0 || top > innerHeight * (1 + ahead)) continue;
+          const distance = Math.max(0, top);
+          const ask = (path) => { wanted.add(path); requestInstagramPage(path, distance); };
+          if (card.tagName === 'A' && /\/p\//.test(card.pathname)) instagramPhotos.add(id);
+          // The author's latest works come in one answer and often include this one, so signed in they go first.
+          const posted = card.tagName !== 'A' ? instagramPostAuthor(card) : '';
+          if (posted) {
+            authorOfWork.set(id, posted);
+            if (instagramVideoAuthors.get(id) === '') instagramVideoAuthors.set(id, posted);
+            if (!(authors.has(posted) && instagramPages.get(`/${posted}/reels/`) === 'done')) ask(`/${posted}/reels/`);
+          }
+          const lister = posted || FBIGParser.profileKey(location.href)?.split('/')[1];
+          const listed = instagramViewer && lister && instagramPages.get(`/${lister}/reels/`) === 'waiting' && !instagramListed.has(lister);
+          if (instagramLacks(id) && !listed) ask(`/p/${id}/`);
           const author = instagramVideoAuthors.get(id);
-          if (author && !metaPlayCounts.has(id)) requestInstagramPage(`/${author}/reels/`, true);
-          if (!idCache.has(id)) requestInstagramPage(`/p/${id}/`);
+          if (author && !metaPlayCounts.has(id) && instagramPages.get(`/p/${id}/`) === 'done') ask(`/${author}/reels/`);
+        }
+        dropInstagramRequests(wanted);
+      }
+      if (metaPlatform === 'facebook') {
+        for (const article of document.querySelectorAll('[role="article"], [aria-posinset]')) {
+          if (article.parentElement?.closest('[role="article"], [aria-posinset]')) continue;
+          const { top, bottom } = article.getBoundingClientRect();
+          if (bottom < 0 || top > innerHeight * 1.5) { if (!metaCardBadges.has(article)) continue; }
+          const author = facebookPostAuthor(article);
+          if (!author) continue;
+          // A post whose own ID the page does not give still gets its author's row.
+          const id = cards.get(article) || `author-${author}`;
+          cards.set(article, id);
+          authorOfWork.set(id, author);
+          requestFacebookAuthor(author);
+        }
+        const here = FBIGParser.extractTargetId(location.href);
+        const owner = here && (/^\/([\w.-]+)\/(?:videos|posts|photos)\//.exec(location.pathname)?.[1].toLowerCase() || facebookPostAuthor(document));
+        if (owner) {
+          authorOfWork.set(metaPlayAliases.get(here) || here, owner);
+          requestFacebookAuthor(owner);
         }
       }
       for (const [card, badge] of metaCardBadges) {
         const id = cards.get(card);
-        if (id && (formatMetaPlayCount(id) || cardDate(id))) continue;
+        if (id && (formatMetaPlayCount(id) || cardDate(id) || card.tagName !== 'A' && authorFor(id))) continue;
         badge.remove();
         card.removeAttribute('data-traceflow-meta-anchor');
         metaCardBadges.delete(card);
@@ -716,7 +1354,7 @@
       for (const [card, id] of cards) {
         const label = formatMetaPlayCount(id);
         const published = id && cardDate(id);
-        if (!id || (!label && !published)) continue;
+        if (!id || (!label && !published && (card.tagName === 'A' || !authorFor(id)))) continue;
         let badge = metaCardBadges.get(card);
         if (!badge) {
           if (!metaCardStyle) {
@@ -740,29 +1378,53 @@
           badge.style.removeProperty('--traceflow-meta-width');
         }
         // Photos have no play count. Say it is unavailable only for a video, and on Instagram only
-        // after the author's page has been read without finding it.
-        const missing = !label && (metaPlatform === 'facebook' ? facebookVideos.has(id) : instagramVideoAuthors.has(id) &&
-          (instagramBlocked || instagramPages.get(`/${instagramVideoAuthors.get(id)}/reels/`) === 'done'));
+        // after everything that could have it has been read.
+        const source = instagramVideoAuthors.get(id);
+        const later = !label && source !== undefined && !instagramBlocked && (instagramPaused() || instagramRetries.has(`/p/${id}/`)) && instagramPages.get(`/p/${id}/`) !== 'done';
+        const missing = !label && !later && (metaPlatform === 'facebook' ? facebookVideos.has(id) : source !== undefined &&
+          (instagramBlocked || instagramPages.get(`/p/${id}/`) === 'done' && (!source || instagramPages.get(`/${source}/reels/`) === 'done')));
         const inPost = card.tagName !== 'A';
         badge.classList.toggle('is-post', inPost);
         const rate = inPost && idCache.has(id) ? hourlyPlays(id, published.unix) : '';
         const author = inPost && authorFor(id);
         const authorKey = author && (author.handle || author.name);
-        const fingerprint = JSON.stringify([published?.dateTimeStr ?? null, label, missing, inPost, rate, author, openAuthors.has(authorKey)]);
+        // A photo's cover has no plays to show, so it gets its likes and comments instead.
+        const photo = !inPost && !label && instagramPhotos.has(id) && !instagramVideoAuthors.has(id) ? workStatsById.get(id) : null;
+        const fingerprint = JSON.stringify([published?.dateTimeStr ?? null, label, photo?.likes, photo?.comments, missing, later, inPost, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
         if (badge.dataset.metadata !== fingerprint) {
           const rows = [];
           if (published) {
             const time = document.createElement('time');
+            const short = withoutThisYear(published.label);
             time.dateTime = published.iso;
             time.title = published.dateTimeStr;
-            time.textContent = chrome.i18n?.getMessage('metaPublished', [published.label]) || `发布于 ${published.label}`;
+            time.textContent = inPost ? chrome.i18n?.getMessage('metaPublished', [short]) || `发布于 ${short}` : short;
             rows.push(time);
           }
           const plays = document.createElement('span');
-          plays.textContent = label || (missing ? chrome.i18n?.getMessage('metaViewsUnavailable') || '播放量未提供' : '');
-          if (plays.textContent) rows.push(plays);
+          plays.textContent = label || (missing ? chrome.i18n?.getMessage('metaViewsUnavailable') || '播放量未提供' : later ? message('metaViewsLater', undefined, '播放量稍后重试') : '');
+          const playsText = plays.textContent;
+          if (!inPost && playsText) {
+            const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count;
+            plays.textContent = count == null ? '—' : typeof count === 'number' ? compactNumber.format(count) : count;
+          }
+          if (playsText) rows.push(plays);
+          const draw = (row, name) => row?.prepend(drawPanelIcon(name, inPost ? 15 : 13));
+          if (!inPost) {
+            draw(rows.find(row => row.tagName === 'TIME'), 'calendar');
+            draw(rows.find(row => row === plays), 'play');
+          }
+          const reactions = [];
+          for (const [value, icon, name, text] of [[photo?.likes, 'heart', 'metaLikes', '点赞'], [photo?.comments, 'comment', 'metaComments', '评论']]) {
+            if (value == null) continue;
+            const node = document.createElement('span');
+            node.textContent = typeof value === 'number' ? compactNumber.format(value) : value;
+            const amount = typeof value === 'number' ? fullNumber.format(value) : value;
+            reactions.push(message(name, amount, `${text} ${amount}`));
+            draw(node, icon);
+            rows.push(node);
+          }
           if (inPost) {
-            const draw = (row, name) => row?.prepend(drawPanelIcon(name, 15));
             draw(rows.find(row => row.tagName === 'TIME'), 'calendar');
             draw(rows.find(row => row === plays), 'play');
             if (rate) {
@@ -770,24 +1432,27 @@
               pace.className = 'traceflow-rate';
               if (isDarkPage()) pace.style.color = '#ff9a4d';
               pace.textContent = rate;
-              pace.title = rate;
+              pace.title = message('metaHourly', undefined, '平均每小时播放：播放量除以发布至今的小时数');
               rows.push(pace);
             }
-            if (author) rows.push(postAuthor(authorKey, author, scheduleMetaCards));
+            const times = author ? analyseAuthor(author, id)?.times : null;
+            if (times != null) rows.push(timesLabel(times));
+            if (author) rows.push(postAuthor(authorKey, author, scheduleMetaCards, id));
           }
           badge.replaceChildren(...rows);
           badge.dataset.metadata = fingerprint;
-          badge.title = [published?.dateTimeStr, plays.textContent].filter(Boolean).join(' · ');
+          badge.title = [published?.dateTimeStr, playsText, ...reactions].filter(Boolean).join(' · ');
         }
       }
     });
   }
 
   if (supportsMetaPlayCounts) {
-    if (metaPlatform === 'instagram') {
+    {
       window.addEventListener('resize', scheduleMetaCards, { passive: true });
-      let settled;
-      window.addEventListener('scroll', () => { clearTimeout(settled); settled = setTimeout(scheduleMetaCards, 300); }, { passive: true });
+      // Also while scrolling goes on, not only after it stops.
+      let settled = null;
+      window.addEventListener('scroll', () => { settled ??= setTimeout(() => { settled = null; scheduleMetaCards(); }, 200); }, { passive: true });
     }
     const observer = new MutationObserver(records => {
       if (!chrome.runtime?.id) {
@@ -850,6 +1515,21 @@
     return null;
   }
 
+  // Instagram sends the addresses of a feed's videos and pictures along with the posts, so downloading them needs
+  // no further question to Instagram and keeps working while it limits reading.
+  async function feedMedia(id) {
+    if (!mediaCache.has(id)) scanInitialScripts();
+    if (mediaCache.has(id)) return mediaCache.get(id);
+    if (metaPlatform === 'facebook') {
+      if (/^\d+$/.test(id) && !facebookWatchMedia.has(id)) await lookupFacebookWatch(`https://www.facebook.com/reel/${id}`, id);
+      return facebookWatchMedia.get(id) || null;
+    }
+    if (instagramViewer && !instagramPaused()) await readInstagramWork(id);
+    return mediaCache.get(id) || null;
+  }
+  // For the download button next to a post (extension/content.js, same isolated world).
+  if (supportsMetaPlayCounts) globalThis.traceflowPageMedia = (id) => mediaCache.get(String(id)) || null;
+
   async function resolveMediaForCurrentPage(overrideId) {
     const platform = FBIGParser.detectPlatform(location.href);
     const tkCtx = platform === 'tiktok' ? detectActiveTikTokContext() : null;
@@ -859,6 +1539,9 @@
     const url = tkCtx?.url || dyCtx?.url || ksCtx?.url || xCtx?.url || location.href;
     const targetId =
       overrideId || tkCtx?.id || dyCtx?.id || ksCtx?.id || xCtx?.id || FBIGParser.extractTargetId(url);
+
+    // A post inside a feed: only its own data will do, the rest of the page is about other posts.
+    if (supportsMetaPlayCounts && targetId && targetId !== FBIGParser.extractTargetId(location.href)) return feedMedia(targetId);
 
     if (platform === 'facebook' && /^\d+$/.test(targetId) && /^\/reels?\//.test(new URL(url).pathname)) {
       if (!facebookWatchMedia.has(targetId)) await lookupFacebookWatch(url, targetId);
@@ -1072,6 +1755,14 @@
       if (xCtx) {
         targetId = xCtx.id;
         url = xCtx.url;
+      }
+    }
+
+    if (!targetId) {
+      const metaCtx = detectActiveMetaContext();
+      if (metaCtx) {
+        targetId = metaCtx.id;
+        url = metaCtx.url;
       }
     }
 
@@ -1322,6 +2013,36 @@
     return '下载原片';
   }
 
+  // The panel is redrawn as a whole; a picture that is made anew each time would blink.
+  const panelPictures = new Map();
+  function panelPicture(src, className) {
+    let photo = panelPictures.get(className);
+    if (photo?.dataset.src !== src) {
+      photo = document.createElement('img');
+      photo.className = className;
+      photo.alt = '';
+      photo.referrerPolicy = 'no-referrer';
+      photo.dataset.src = src;
+      const made = photo;
+      photo.addEventListener('error', () => made.remove());
+      photo.src = src;
+      panelPictures.set(className, photo);
+    }
+    return photo.complete && !photo.naturalWidth ? '' : photo;
+  }
+  // After the extension is updated or switched off, a page that stays open keeps a panel that no longer works.
+  function showStalePanel() {
+    const root = document.getElementById(BADGE_ID)?.shadowRoot?.querySelector('.panel');
+    if (!root) return;
+    root.classList.add('collapsed');
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'mini';
+    again.dataset.action = 'reload';
+    again.textContent = '溯光已更新，点这里刷新页面';
+    again.addEventListener('click', () => location.reload());
+    root.replaceChildren(again);
+  }
   function removeBadge() {
     const existing = document.getElementById(BADGE_ID);
     if (existing) existing.remove();
@@ -1422,11 +2143,37 @@
   // never stored, sent or attached to collected works.
   let pageAccount = null;
   let accountTries = 0;
+  if (metaPlatform === 'xiaohongshu') chrome.storage?.local?.get(XIAOHONGSHU_ME_KEY).then((data) => {
+    xiaohongshuMe = data?.[XIAOHONGSHU_ME_KEY] || null;
+    if (xiaohongshuMe && (!pageAccount || pageAccount.key === xiaohongshuMe.id)) authors.set(xiaohongshuMe.id, { ...xiaohongshuMe.info, ...authors.get(xiaohongshuMe.id) });
+    scheduleScan(150);
+  }).catch(() => {});
+  // Without the page's data: the link to one's own profile in the site's navigation.
+  function accountFromPage(platform) {
+    if (platform === 'xiaohongshu') {
+      for (const photo of document.querySelectorAll('a[href*="/user/profile/"] img')) {
+        const link = photo.closest('a');
+        const id = /\/user\/profile\/([\da-f]{24})/i.exec(link.getAttribute('href'))?.[1];
+        if (id && /^(?:我|Me)$/.test(link.textContent.trim())) return { name: xiaohongshuMe?.id === id ? xiaohongshuMe.info.name : '我', key: id, avatar: /^https:\/\//.test(photo.src) ? photo.src : '' };
+      }
+      return null;
+    }
+    const links = { instagram: 'a[href^="/"] img', tiktok: 'a[data-e2e="nav-profile"] img, [data-e2e="profile-icon"] img' }[platform];
+    if (!links) return null;
+    for (const photo of document.querySelectorAll(links)) {
+      const link = photo.closest('a');
+      const name = /^\/@?([\w.]{2,30})\/?$/.exec(link?.getAttribute('href') || '')?.[1];
+      if (!name || !FBIGParser.profileKey(link.href) || platform === 'instagram' && (link.closest('article, main') || link.getBoundingClientRect().right > 400)) continue;
+      return { name, key: name.toLowerCase(), avatar: /^https:\/\//.test(photo.src) ? photo.src : '' };
+    }
+    return null;
+  }
   function readAccount(platform) {
-    if (pageAccount || accountTries >= 12) return pageAccount;
+    if (pageAccount) return pageAccount;
+    if (accountTries >= 12) return pageAccount = accountFromPage(platform);
     accountTries++;
-    const account = (name, avatar) => typeof name === 'string' && name.trim()
-      ? { name: name.trim().slice(0, 60), avatar: /^https:\/\//.test(avatar || '') ? avatar : '' } : null;
+    const account = (name, avatar, key) => typeof name === 'string' && name.trim()
+      ? { name: name.trim().slice(0, 60), key: typeof key === 'string' ? key : '', avatar: /^https:\/\//.test(avatar || '') ? avatar : '' } : null;
     const search = (selector, marker, match) => {
       for (const script of document.querySelectorAll(selector)) {
         const text = script.textContent;
@@ -1448,26 +2195,33 @@
       x() {
         const button = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
         const name = button && [...button.querySelectorAll('span')].map(span => span.textContent.trim()).find(text => text && !text.startsWith('@'));
-        return account(name, button?.querySelector('img')?.src);
+        const handle = button && [...button.querySelectorAll('span')].map(span => span.textContent.trim()).find(text => /^@\w{1,15}$/.test(text))?.slice(1).toLowerCase();
+        if (handle && !authors.has(handle)) {
+          const own = search('script:not([src])', '__INITIAL_STATE__', node => node.screen_name?.toLowerCase?.() === handle && Number.isSafeInteger(node.followers_count) ? node : null);
+          if (own) authors.set(handle, { name, handle: '@' + own.screen_name, followers: own.followers_count, following: own.friends_count, ...(own.description ? { bio: own.description } : {}) });
+        }
+        return account(name, button?.querySelector('img')?.src, handle);
       },
       instagram: () => search('script[type="application/json"]', 'PolarisViewer', node => Array.isArray(node) && node[0] === 'PolarisViewer' && node[2]?.data?.username
-        ? account(node[2].data.username, node[2].data.profile_pic_url) : null),
+        ? account(node[2].data.username, node[2].data.profile_pic_url, node[2].data.username.toLowerCase()) : null),
       facebook: () => search('script[type="application/json"]', 'CurrentUserInitialData', node => Array.isArray(node) && node[0] === 'CurrentUserInitialData' && Number(node[2]?.USER_ID) > 0
         ? account(node[2].NAME, document.querySelector('[role="banner"] svg image, [role="navigation"] svg image')?.getAttribute('xlink:href')) : null),
       tiktok: () => search('#__UNIVERSAL_DATA_FOR_REHYDRATION__', 'uniqueId', node => {
         const user = node['webapp.app-context']?.user;
-        return user?.uniqueId ? account(user.nickName || user.uniqueId, [user.avatarUri].flat()[0]) : null;
+        return user?.uniqueId ? account(user.nickName || user.uniqueId, [user.avatarUri].flat()[0], user.uniqueId.toLowerCase()) : null;
       }),
       douyin: () => search('#RENDER_DATA', 'nickname', node => {
         const user = node.user?.isLogin && (node.user.info || node.user);
-        return user ? account(user.nickname, user.avatarUrl || user.avatarThumb) : null;
+        const key = user && (user.secUid || user.sec_uid);
+        if (key && !authors.has(key) && user.followerCount > 0) authors.set(key, { name: user.nickname, followers: user.followerCount, ...(user.followingCount > 0 ? { following: user.followingCount } : {}) });
+        return user ? account(user.nickname, user.avatarUrl || user.avatarThumb, key) : null;
       }),
       xiaohongshu: () => search('script:not([src])', '__INITIAL_STATE__', node => {
         const user = node.user?.userInfo?._rawValue || node.user?.userInfo;
         return user?.nickname && !user.guest ? account(user.nickname, user.images || user.imageb) : null;
       })
     };
-    try { pageAccount = readers[platform]?.() || null; } catch { /* The header falls back to the product name. */ }
+    try { pageAccount = readers[platform]?.() || accountFromPage(platform); } catch { /* The header falls back to the product name. */ }
     return pageAccount;
   }
 
@@ -1481,7 +2235,7 @@
     const { width, height } = host.getBoundingClientRect();
     const keep = (value, size, room) => Math.max(8, Math.min(value, Math.max(8, room - size - 8)));
     host.style.right = `${keep(panelPlace?.right ?? 20, width, innerWidth)}px`;
-    host.style.bottom = `${keep(panelPlace?.bottom ?? 20, height, innerHeight)}px`;
+    host.style.bottom = `${keep(panelPlace?.bottom ?? ({ instagram: 100, x: 80 }[metaPlatform] || 20), height, innerHeight)}px`;
   }
   function dragPanel(handle) {
     handle.addEventListener('pointerdown', (event) => {
@@ -1532,12 +2286,15 @@
 
   const PANEL_COLLAPSED_KEY = 'page_panel_collapsed';
   let panelCollapsed = false;
-  chrome.storage?.local?.get([PANEL_COLLAPSED_KEY, PANEL_PLACE_KEY]).then((data) => {
+  const PANEL_EVERYWHERE_KEY = 'page_panel_everywhere';
+  let panelEverywhere = true;
+  chrome.storage?.local?.get([PANEL_COLLAPSED_KEY, PANEL_PLACE_KEY, PANEL_EVERYWHERE_KEY]).then((data) => {
+    panelEverywhere = data?.[PANEL_EVERYWHERE_KEY] !== false;
     panelCollapsed = data?.[PANEL_COLLAPSED_KEY] === true;
     const place = data?.[PANEL_PLACE_KEY];
     if (Number.isFinite(place?.right) && Number.isFinite(place?.bottom)) panelPlace = place;
     placePanel();
-    if (panelCollapsed && document.getElementById(BADGE_ID)) renderBadge(lastResult);
+    if ((panelCollapsed || !panelEverywhere) && document.getElementById(BADGE_ID)) renderBadge(lastResult);
   }).catch(() => {});
 
   // Match the page rather than the system: many of these sites have their own dark theme.
@@ -1552,6 +2309,8 @@
 
   // Hugeicons Free (MIT), the same set as extension/lib/kit.js.
   const PANEL_ICONS = {
+    heart: ["M12 20.5C12 20.5 3 15.4 3 9.1C3 6.3 5.2 4 7.9 4C9.6 4 11.1 4.9 12 6.3C12.9 4.9 14.4 4 16.1 4C18.8 4 21 6.3 21 9.1C21 15.4 12 20.5 12 20.5Z"],
+    comment: ["M12 3.5C16.9 3.5 21 7.2 21 11.8C21 16.4 16.9 20 12 20C10.8 20 9.6 19.8 8.5 19.4L4 20.5L5 16.7C3.7 15.3 3 13.6 3 11.8C3 7.2 7.1 3.5 12 3.5Z"],
     place: ["M13.6177 21.367C13.1841 21.773 12.6044 22 12.0011 22C11.3978 22 10.8182 21.773 10.3845 21.367C6.41302 17.626 1.09076 13.4469 3.68627 7.37966C5.08963 4.09916 8.45834 2 12.0011 2C15.5439 2 18.9126 4.09916 20.316 7.37966C22.9082 13.4393 17.599 17.6389 13.6177 21.367Z", "M15.5 11C15.5 12.933 13.933 14.5 12 14.5C10.067 14.5 8.5 12.933 8.5 11C8.5 9.067 10.067 7.5 12 7.5C13.933 7.5 15.5 9.067 15.5 11Z"],
     fold: ["M18 9.00005C18 9.00005 13.5811 15 12 15C10.4188 15 6 9 6 9"],
     settings: ["M15.5 12C15.5 13.933 13.933 15.5 12 15.5C10.067 15.5 8.5 13.933 8.5 12C8.5 10.067 10.067 8.5 12 8.5C13.933 8.5 15.5 10.067 15.5 12Z", "M21.011 14.0965C21.5329 13.9558 21.7939 13.8854 21.8969 13.7508C22 13.6163 22 13.3998 22 12.9669V11.0332C22 10.6003 22 10.3838 21.8969 10.2493C21.7938 10.1147 21.5329 10.0443 21.011 9.90358C19.0606 9.37759 17.8399 7.33851 18.3433 5.40087C18.4817 4.86799 18.5509 4.60156 18.4848 4.44529C18.4187 4.28902 18.2291 4.18134 17.8497 3.96596L16.125 2.98673C15.7528 2.77539 15.5667 2.66972 15.3997 2.69222C15.2326 2.71472 15.0442 2.90273 14.6672 3.27873C13.208 4.73448 10.7936 4.73442 9.33434 3.27864C8.95743 2.90263 8.76898 2.71463 8.60193 2.69212C8.43489 2.66962 8.24877 2.77529 7.87653 2.98663L6.15184 3.96587C5.77253 4.18123 5.58287 4.28891 5.51678 4.44515C5.45068 4.6014 5.51987 4.86787 5.65825 5.4008C6.16137 7.3385 4.93972 9.37763 2.98902 9.9036C2.46712 10.0443 2.20617 10.1147 2.10308 10.2492C2 10.3838 2 10.6003 2 11.0332V12.9669C2 13.3998 2 13.6163 2.10308 13.7508C2.20615 13.8854 2.46711 13.9558 2.98902 14.0965C4.9394 14.6225 6.16008 16.6616 5.65672 18.5992C5.51829 19.1321 5.44907 19.3985 5.51516 19.5548C5.58126 19.7111 5.77092 19.8188 6.15025 20.0341L7.87495 21.0134C8.24721 21.2247 8.43334 21.3304 8.6004 21.3079C8.76746 21.2854 8.95588 21.0973 9.33271 20.7213C10.7927 19.2644 13.2088 19.2643 14.6689 20.7212C15.0457 21.0973 15.2341 21.2853 15.4012 21.3078C15.5682 21.3303 15.7544 21.2246 16.1266 21.0133L17.8513 20.034C18.2307 19.8187 18.4204 19.711 18.4864 19.5547C18.5525 19.3984 18.4833 19.132 18.3448 18.5991C17.8412 16.6616 19.0609 14.6226 21.011 14.0965Z"],
@@ -1661,6 +2420,15 @@
     .author-line > * > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .author-line > .strong { font-weight: 600; color: var(--ink); }
     .author-line > a { color: var(--accent); }
+    .times { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(128, 140, 150, .2); }
+    .times.is-high { color: #ff9a4d; background: rgba(247, 103, 7, .18); }
+    .times.is-low { color: #6cbcf5; background: rgba(29, 155, 240, .16); }
+    .analysis { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 10px 14px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(128, 140, 150, .3); }
+    .analysis div { min-width: 0; }
+    .analysis dt { font-size: 12px; opacity: .7; }
+    .analysis dd { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .analysis small { grid-column: 1 / -1; font-size: 12px; opacity: .65; }
+    .author > .times { display: inline-block; margin-top: 8px; }
     .bio { margin-top: 6px; max-height: 132px; overflow-y: auto; font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
     .stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 14px; padding: 12px 0 2px; border-top: 1px solid var(--line); }
     .stats div { min-width: 0; padding-inline: 12px; }
@@ -1694,12 +2462,14 @@
   function renderBadge(result) {
     const activeKey = FBIGParser.canonicalizePostUrl(result?.url || location.href);
     const playLabel = supportsMetaPlayCounts && formatMetaPlayCount(FBIGParser.extractTargetId(result?.url || location.href));
-    if ((!result && !playLabel) || dismissedForUrl === activeKey) {
+    // Away from a single work, the panel is about the signed-in account, or about the profile being viewed.
+    const site = !result && (!FBIGParser.isVideoOrPostUrl(location.href) || Boolean(FBIGParser.profileKey(location.href)));
+    if ((!result && !playLabel && !(site && panelEverywhere)) || dismissedForUrl === activeKey) {
       removeBadge();
       return;
     }
 
-    if (!FBIGParser.isVideoOrPostUrl(result?.url || location.href)) {
+    if (!site && !FBIGParser.isVideoOrPostUrl(result?.url || location.href)) {
       removeBadge();
       return;
     }
@@ -1710,11 +2480,15 @@
     }
     if (panelDragging) return;
 
+    const viewer = readAccount(FBIGParser.detectPlatform(location.href));
+    const viewed = site ? FBIGParser.profileKey(location.href)?.split('/')[1] : null;
+    const subjectKey = site ? viewed && viewed !== viewer?.key ? viewed : viewer?.key || null : null;
+    const subject = subjectKey ? authors.get(subjectKey) : null;
     const dark = isDarkPage();
     const relative = result && `${FBIGParser.formatRelativeTime(new Date(result.unix * 1000))}发布`;
     // The page is scanned often; redraw only when something shown has changed, so that
     // feedback such as "copied" and the keyboard focus are not wiped out.
-    const fingerprint = JSON.stringify([activeKey, playLabel, relative, result?.dateTimeStr, result?.source, collectedCount,
+    const fingerprint = JSON.stringify([activeKey, playLabel, site, subjectKey, subject, subject && analyseAuthor(subject), !subject && instagramPaused() && Math.ceil((instagramPausedUntil - Date.now()) / 60000), !subject && instagramPages.get(`/${subjectKey}/reels/`), panelEverywhere, relative, result?.dateTimeStr, result?.source, collectedCount,
       autoCollectEnabled, panelCollapsed, dark, readAccount(FBIGParser.detectPlatform(location.href)), panelTab, panelSettings, panelLists, [...openAuthors], authorFor(String(result?.targetId || ''), result?.url), workStatsById.get(String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href))), result && getDownloadButtonLabel(result)]);
     let host = document.getElementById(BADGE_ID);
     if (host?.dataset.shown === fingerprint) return;
@@ -1769,8 +2543,9 @@
     };
     const setCollapsed = (value) => {
       panelCollapsed = value;
-      chrome.storage?.local?.set({ [PANEL_COLLAPSED_KEY]: value }).catch(() => {});
+      if (!chrome.runtime?.id) { showStalePanel(); return; }
       renderBadge(result);
+      chrome.storage?.local?.set({ [PANEL_COLLAPSED_KEY]: value }).catch(() => {});
       document.getElementById(BADGE_ID)?.shadowRoot.querySelector(value ? '[data-action="expand"]' : '[data-action="minimize"]')?.focus();
     };
 
@@ -1783,7 +2558,7 @@
     shadow.append(style, root);
 
     if (panelCollapsed) {
-      const open = button('expand', 'mini', result?.dateTimeStr || playLabel, 'expand', 14);
+      const open = button('expand', 'mini', result?.dateTimeStr || playLabel || viewer?.name || '溯光', 'expand', 14);
       open.title = '展开溯光面板';
       open.addEventListener('click', () => setCollapsed(false));
       root.append(open);
@@ -1801,12 +2576,7 @@
     const me = readAccount(platformId);
     const avatar = make('span', 'avatar', [...new Intl.Segmenter().segment(me?.name || '溯')][0].segment.toUpperCase());
     if (me?.avatar) {
-      const photo = make('img');
-      photo.alt = '';
-      photo.referrerPolicy = 'no-referrer';
-      photo.addEventListener('error', () => photo.remove());
-      photo.src = me.avatar;
-      avatar.append(photo);
+      avatar.append(panelPicture(me.avatar, 'photo'));
     }
     const name = make('b', '', me?.name || '溯光');
     name.title = me ? `当前网页登录的账号：${me.name}` : '溯光 TraceFlow';
@@ -1830,13 +2600,25 @@
       input.checked = autoCollectEnabled;
       input.addEventListener('change', () => chrome.storage?.local?.set({ [AUTO_COLLECT_KEY]: input.checked }).catch(() => {}));
       toggle.append(make('span', '', '自动采集浏览过的作品'), input);
-      const hide = button('close', 'text-btn', '这条作品不再显示面板');
+      const hide = button('close', 'text-btn', site ? '这个页面先不显示面板' : '这条作品不再显示面板');
       hide.addEventListener('click', () => {
         dismissedForUrl = activeKey;
         panelSettings = false;
         removeBadge();
       });
-      box.append(toggle, hide);
+      const everywhere = make('label', 'toggle');
+      const all = make('input');
+      all.type = 'checkbox';
+      all.dataset.action = 'everywhere';
+      all.setAttribute('role', 'switch');
+      all.checked = panelEverywhere;
+      all.addEventListener('change', () => {
+        panelEverywhere = all.checked;
+        chrome.storage?.local?.set({ [PANEL_EVERYWHERE_KEY]: all.checked }).catch(() => {});
+        redraw();
+      });
+      everywhere.append(make('span', '', '在首页和个人主页也显示'), all);
+      box.append(toggle, everywhere, hide);
       root.append(box);
     }
 
@@ -1909,6 +2691,46 @@
       return;
     }
 
+    if (site) {
+      const own = subjectKey === viewer?.key;
+      card.append(make('h3', '', !viewer && !viewed ? '没有读到登录的账号' : own ? '我的账号' : '当前主页'));
+      if (platformId === 'xiaohongshu' && viewer?.key && subjectKey === viewer.key && subject?.followers == null) {
+        const go = make('a', 'outline-btn', '打开我的主页');
+        go.href = `https://www.xiaohongshu.com/user/profile/${viewer.key}`;
+        go.append(drawIcon('next', 15));
+        if (subject?.bio) card.append(make('p', 'bio', subject.bio));
+        card.append(make('p', '', '打开一次你的主页，这里就会显示粉丝、关注和获赞，以后都会记住。'), go);
+        restoreFocus();
+        return;
+      }
+      if (!subject) {
+        const waiting = metaPlatform === 'instagram' && !instagramBlocked && subjectKey && instagramPages.get(`/${subjectKey}/reels/`) !== 'done';
+        card.append(make('p', '', !viewer && !viewed ? '在这个网页登录后，这里会显示你的账号和数据。' : metaPlatform === 'instagram' && instagramPaused() ? `Instagram 暂时限制了读取，约 ${Math.max(1, Math.ceil((instagramPausedUntil - Date.now()) / 60000))} 分钟后自动重试。` : waiting ? '正在读取数据…' : '这个网页没有提供账号的粉丝数据。'), openBtn);
+        restoreFocus();
+        return;
+      }
+      const totals = make('dl', 'stats');
+      const total = (label, value) => {
+        if (value == null) return;
+        const cell = make('div');
+        const figure = make('dd', '', typeof value === 'number' ? (value >= 1e5 ? compactNumber : fullNumber).format(value) : value);
+        figure.title = typeof value === 'number' ? fullNumber.format(value) : value;
+        cell.append(make('dt', '', label), figure);
+        totals.append(cell);
+      };
+      total('粉丝', subject.followers);
+      total('关注', subject.following);
+      total('作品', subject.works);
+      total('获赞', subject.likes);
+      card.append(totals);
+      const found = analyseAuthor(subject);
+      if (found) card.append(analysisGrid(found));
+      if (subject.bio) card.append(make('p', 'bio', subject.bio));
+      card.append(openBtn);
+      restoreFocus();
+      return;
+    }
+
     const counts = workStatsById.get(workId) || {};
     const plays = playLabel ? metaPlayCounts.get(metaPlayAliases.get(workId) || workId)?.count : counts.plays;
     const stats = make('dl', 'stats');
@@ -1935,12 +2757,7 @@
     // Which work this is: cover, caption, then the time.
     const about = make('div', 'about');
     if (counts.cover) {
-      const cover = make('img', 'cover');
-      cover.alt = '';
-      cover.referrerPolicy = 'no-referrer';
-      cover.addEventListener('error', () => cover.remove());
-      cover.src = counts.cover;
-      about.append(cover);
+      about.append(panelPicture(counts.cover, 'cover'));
     }
     const facts = make('div', 'facts');
     if (counts.title) {
@@ -2006,15 +2823,19 @@
       const who = make('b', '', author.name || author.handle);
       who.title = [author.name, author.handle].filter(Boolean).join(' ');
       top.append(who);
-      if (author.bio || author.joined || author.place) {
+      if (author.bio || author.joined || author.place || analyseAuthor(author, workId)) {
         const more = button('author', 'more', open ? '收起' : '展开');
         more.append(drawIcon(open ? 'expand' : 'fold', 12));
         more.setAttribute('aria-expanded', String(open));
         more.addEventListener('click', () => { if (open) openAuthors.delete(key); else openAuthors.add(key); redraw(); });
         top.append(more);
       }
-      box.append(top, open ? authorLine(author, true, 13) : authorLine({ followers: author.followers, following: author.following }, false, 13));
+      const line = open ? authorLine(author, true, 13) : authorLine({ followers: author.followers, following: author.following }, false, 13);
+      box.append(top, ...(line.childElementCount ? [line] : []));
+      const found = analyseAuthor(author, workId);
+      if (found?.times != null) box.append(timesLabel(found.times));
       if (open && author.bio) box.append(make('p', 'bio', author.bio));
+      if (open && found) box.append(analysisGrid(found));
       card.append(box);
     }
     if (stats.children.length) card.append(stats);
@@ -2035,29 +2856,31 @@
         indexMetaPlayCounts(text, currentPlatform, false);
         indexPayload(text);
       }
-      if (currentPlatform === 'instagram') loadProfilePages();
+      if (currentPlatform === 'instagram') { loadProfilePages(); loadMyAccount(); }
       scheduleMetaCards();
     }
     const currentTkId = currentPlatform === 'tiktok' ? detectActiveTikTokContext()?.id || null : null;
     const currentDyId = currentPlatform === 'douyin' ? detectActiveDouyinContext()?.id || null : null;
     const currentKsId = currentPlatform === 'kuaishou' ? detectActiveKuaishouContext()?.id || null : null;
     const currentXId = currentPlatform === 'x' ? detectActiveXContext()?.id || null : null;
+    const currentMetaId = detectActiveMetaContext()?.id || null;
 
     if (
       location.href !== lastUrl ||
       (currentPlatform === 'tiktok' && currentTkId !== lastTikTokId) ||
       (currentPlatform === 'douyin' && currentDyId !== lastDouyinId) ||
       (currentPlatform === 'kuaishou' && currentKsId !== lastKuaishouId) ||
-      (currentPlatform === 'x' && currentXId !== lastXId)
+      (currentPlatform === 'x' && currentXId !== lastXId) ||
+      currentMetaId !== lastMetaId
     ) {
       lastUrl = location.href;
       lastTikTokId = currentTkId;
       lastDouyinId = currentDyId;
       lastKuaishouId = currentKsId;
       lastXId = currentXId;
+      lastMetaId = currentMetaId;
       dismissedForUrl = null;
       lastResult = null;
-      removeBadge();
     }
 
     const res = extractForCurrentUrl();
@@ -2066,7 +2889,7 @@
       renderBadge(res);
       recordResult(res);
     } else if (!FBIGParser.isVideoOrPostUrl(location.href)) {
-      removeBadge();
+      renderBadge(null);
     } else if (currentPlatform === 'facebook' || currentPlatform === 'instagram') {
       renderBadge(null);
       // An Instagram profile is not a work; its pages are read by the card queue.
@@ -2074,6 +2897,7 @@
     } else {
       // If still not found on a video/reel page, trigger single-URL fetch fallback
       const currentUrl = location.href;
+      if (!lastResult) removeBadge();
       setTimeout(() => {
         if (location.href === currentUrl && !lastResult) {
           fallbackFetchCurrentUrl(currentUrl);
@@ -2123,6 +2947,7 @@
   const pollTimer = setInterval(() => {
     if (!chrome.runtime?.id) {
       clearInterval(pollTimer);
+      showStalePanel();
       return;
     }
     if (location.href !== lastUrl) {
@@ -2150,10 +2975,17 @@
       if (xId !== lastXId) {
         scheduleScan(150);
       }
+    } else if (supportsMetaPlayCounts && (detectActiveMetaContext()?.id || null) !== lastMetaId) {
+      scheduleScan(150);
     }
   }, 450);
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'GET_XIAOHONGSHU_NOTE') {
+      if (!xiaohongshuNotes.has(message.id)) scanInitialScripts();
+      sendResponse(xiaohongshuNotes.get(message.id) || playingXiaohongshuNote(message.id));
+      return false;
+    }
     if (message?.type === 'GET_DOUYIN_GALLERY') {
       if (!mediaCache.has(message.id)) scanInitialScripts();
       const cached = mediaCache.get(message.id);
@@ -2165,6 +2997,12 @@
     if (message?.type === 'GET_PROFILE_WORK') {
       const idFor = url => FBIGParser.extractTargetId(url) || new URL(url).searchParams.get('fbid') || new URL(url).searchParams.get('story_fbid');
       const expected = idFor(message.url);
+      const known = supportsMetaPlayCounts && expected && FBIGParser.detectPlatform(message.url) === metaPlatform ? mediaCache.get(expected) : null;
+      if (known && (known.videoUrl || known.imageUrls?.length)) {
+        const { title } = workStatsById.get(expected) || {};
+        sendResponse({ ok: true, url: message.url, result: { ...idCache.get(expected), ...known, targetId: expected, url: message.url, title: title || expected } });
+        return false;
+      }
       if (!expected || expected !== idFor(location.href) || FBIGParser.detectPlatform(location.href) !== FBIGParser.detectPlatform(message.url)) {
         sendResponse({ok:false});
         return false;

@@ -1,5 +1,6 @@
 // Share-page formats adapted from parse-video-py f22d7eb (local-service/LICENSE-upstream).
-globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) => {
+// Loaded both as a module and as a plain script (image-transfer.html), so it cannot import anything itself.
+globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, findPageNote = async () => null, startDownload = options => chrome.downloads.download(options)) => {
   const hosts = {
     douyin: ['douyin.com','iesdouyin.com','douyinvod.com','douyinpic.com','byteimg.com','aweme.snssdk.com','365yg.com','v.smtcdns.com'],
     kuaishou: ['kuaishou.com','chenzhongtech.com','yximgs.com','kwimgs.com','gifshow.com'],
@@ -95,15 +96,33 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) =>
     throw new Error('小红书未返回这张图片的原图地址');
   }
 
-  async function redbook(url) {
+  // The site's own answer first: it has the formats every player knows. The desktop page often lists only newer
+  // ones, so what the open page knows is for when the answer is refused or has no video.
+  async function redbook(url, tabId) {
+    let note = null;
+    let problem = null;
+    try { note = await requestRedbook(url); } catch (error) { problem = error; }
+    if (note && note.type !== 'video' && !note.video) return redbookWork(note, null);
+    const answered = note && FBIGParser.xiaohongshuVideo(note, true);
+    if (answered) return redbookWork(note, answered);
+    const wanted = FBIGParser.extractTargetId(url);
+    const known = wanted && await findPageNote(wanted, tabId);
+    const video = known?.common || known?.playing || (note && FBIGParser.xiaohongshuVideo(note));
+    if (video) return redbookWork(note || known, video);
+    if (known?.imageList?.length && known.type !== 'video') return redbookWork(known, null);
+    throw problem || new Error('没读到视频地址，请播放几秒后再点');
+  }
+
+  async function requestRedbook(url) {
     const response = await request(url,'xiaohongshu',{credentials:'include'});
     const state = pageState(await response.text(),'__INITIAL_STATE__');
     const id = FBIGParser.extractTargetId(response.url) || FBIGParser.extractTargetId(url);
     const note = state.noteData?.data?.noteData || state.note?.noteDetailMap?.[id || state.note.currentNoteId]?.note;
     if (!note || (id && note.noteId && id !== note.noteId)) throw new Error('小红书未返回该笔记，请复制带分享参数的完整链接');
-    const stream = note.video?.media?.stream;
-    const video = stream?.h265?.[0]?.masterUrl || stream?.h264?.[0]?.masterUrl;
-    if (!video && note.type === 'video') throw new Error('小红书未返回视频播放地址');
+    return note;
+  }
+
+  function redbookWork(note, video) {
     return {title:note.title || note.desc,time:note.time,video,
       images:video ? [] : (note.imageList || note.image_list)?.map(redbookOriginalImage)};
   }
@@ -185,7 +204,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) =>
       if ((media.ext === 'mp4') === gallery) throw new Error('媒体类型与作品不符');
       const number = gallery ? '-'+String(index+1).padStart(2,'0') : '';
       try {
-        const id = await chrome.downloads.download({url:media.url,filename:stem+number+'.'+media.ext,conflictAction:'uniquify'});
+        const id = await startDownload({url:media.url,filename:stem+number+'.'+media.ext,conflictAction:'uniquify'});
         downloads.push({index,id});
       } catch (error) {
         if (gallery) await chrome.runtime.sendMessage({target:'image-transfer',release:media.url}).catch(() => {});

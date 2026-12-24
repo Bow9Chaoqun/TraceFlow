@@ -23,6 +23,42 @@
   "metaLess": {
     "message": "Menos"
   },
+  "anTypical": {
+    "message": "Vistas habituales"
+  },
+  "anEngagement": {
+    "message": "Interacción"
+  },
+  "anReach": {
+    "message": "Vistas / seguidores"
+  },
+  "anPace": {
+    "message": "Publica cada"
+  },
+  "anDays": {
+    "message": "$1 días"
+  },
+  "anBest": {
+    "message": "Mejor"
+  },
+  "anSample": {
+    "message": "Según las últimas $1 publicaciones"
+  },
+  "anTimes": {
+    "message": "$1× lo habitual"
+  },
+  "metaLikes": {
+    "message": "Me gusta $1"
+  },
+  "metaComments": {
+    "message": "Comentarios $1"
+  },
+  "metaHourly": {
+    "message": "Promedio de vistas por hora: vistas entre las horas desde la publicación"
+  },
+  "metaViewsLater": {
+    "message": "Vistas: se reintentará"
+  },
   "metaPublished": {
     "message": "Publicado $1"
   },

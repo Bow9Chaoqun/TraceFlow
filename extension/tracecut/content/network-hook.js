@@ -40,7 +40,9 @@
     'viewCount',
     'follower_count',
     'ownerCount',
-    'basicInfo'
+    'basicInfo',
+    'basic_info',
+    'red_id'
   ];
 
   let contentReady = false;
@@ -81,6 +83,42 @@
     } catch {
       // Ignore
     }
+  }
+
+  // Xiaohongshu loads the signed-in account after the page, and keeps it only in the page's own state.
+  let sentAccount = '';
+  let sentNote = '';
+  function snapshotXiaohongshu() {
+    const plain = (value) => value?._rawValue ?? value?._value ?? value;
+    try {
+      const user = plain(window.__INITIAL_STATE__?.user);
+      const me = plain(user?.userInfo);
+      const page = plain(user?.userPageData);
+      const payload = {};
+      if (me?.nickname) payload.me = { guest: Boolean(me.guest), user_id: me.userId || me.user_id, red_id: me.redId || me.red_id, nickname: me.nickname, desc: me.desc, images: me.images || me.imageb };
+      if (page?.basicInfo?.nickname) payload.page = { basicInfo: { ...page.basicInfo }, interactions: Array.from(page.interactions || [], item => ({ type: item.type, count: item.count })) };
+      const text = JSON.stringify(payload);
+      if (text.length > 20 && text !== sentAccount) {
+        sentAccount = text;
+        emitPayload(text);
+      }
+      // The note that is open, in case its own answer was not seen.
+      const id = /\/(?:explore|discovery\/item)\/([\da-f]{24})/i.exec(location.pathname)?.[1];
+      const note = plain(plain(plain(plain(window.__INITIAL_STATE__?.note)?.noteDetailMap)?.[id])?.note);
+      const full = note && (note.video || note.imageList?.length) ? JSON.stringify({ noteDetailMap: { [id]: { note: { ...note, noteId: note.noteId || id } } } }) : '';
+      if (full && sentNote !== id + full.length) {
+        sentNote = id + full.length; // It can arrive in parts.
+        emitPayload(full);
+      }
+    } catch {
+      // The state is not there yet, or is kept in another way.
+    }
+  }
+  if (/(?:^|\.)xiaohongshu\.com$/.test(location.hostname)) {
+    let looks = 0;
+    const look = () => { snapshotXiaohongshu(); if (++looks < 12) setTimeout(look, 1000); };
+    window.addEventListener('traceflow-content-ready', look);
+    window.addEventListener('traceflow-url-change', () => { looks = 6; setTimeout(look, 800); });
   }
 
   window.addEventListener('traceflow-content-ready', () => {

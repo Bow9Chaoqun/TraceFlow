@@ -1,4 +1,5 @@
 import { downloadLedger, connectDownloadLibrary } from './lib/download-ledger.js';
+import { namedDownload } from './lib/named-download.js';
 import { createStandaloneDownloads, resolveTikTokWork, mediaFilename } from './lib/standalone.js';
 import { downloadTraceCutWork, waitBrowserFile } from './tracecut/background/service-worker.js';
 import { createBrowserWorkRunner } from './lib/download-recovery.js';
@@ -731,7 +732,7 @@ function addCover(t, image) {
 
 const standalone = createStandaloneDownloads({
   getTab, getTabInfo: id => chrome.tabs.get(id),
-  browserDownload: async options => { const id = await chrome.downloads.download(options); await downloadLedger.remember(id,{url:options.url}); return id; },
+  browserDownload: async options => { const id = await namedDownload(options); await downloadLedger.remember(id,{url:options.url}); return id; },
   workDownload: downloadTraceCutWork,
   nativeDownload: (tabId,url) => downloadUrl(tabId,url),
   detectPlatform: url => globalThis.FBIGParser.detectPlatform(url),
@@ -751,7 +752,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       case 'download-records': return downloadLedger.reconcile({refresh:true});
       case 'browser-blob': {
         if (!sender.tab || !m.url?.startsWith('blob:' + new URL(sender.tab.url).origin + '/')) throw new Error('作品页面已切换');
-        const id = await chrome.downloads.download({url:m.url,filename:mediaFilename(m.name,'video'),conflictAction:'uniquify'});
+        const id = await namedDownload({url:m.url,filename:mediaFilename(m.name,'video'),conflictAction:'uniquify'});
         await downloadLedger.remember(id,{url:m.page,title:m.name});
         return {downloadId:id};
       }

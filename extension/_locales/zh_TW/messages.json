@@ -23,6 +23,42 @@
   "metaLess": {
     "message": "收合"
   },
+  "anTypical": {
+    "message": "平時播放"
+  },
+  "anEngagement": {
+    "message": "互動率"
+  },
+  "anReach": {
+    "message": "播放佔粉絲"
+  },
+  "anPace": {
+    "message": "更新頻率"
+  },
+  "anDays": {
+    "message": "$1 天一則"
+  },
+  "anBest": {
+    "message": "最高播放"
+  },
+  "anSample": {
+    "message": "依最近 $1 則作品計算"
+  },
+  "anTimes": {
+    "message": "平時的 $1 倍"
+  },
+  "metaLikes": {
+    "message": "按讚 $1"
+  },
+  "metaComments": {
+    "message": "留言 $1"
+  },
+  "metaHourly": {
+    "message": "平均每小時播放：播放量除以發布至今的小時數"
+  },
+  "metaViewsLater": {
+    "message": "播放量稍後重試"
+  },
   "metaPublished": {
     "message": "發布於 $1"
   },

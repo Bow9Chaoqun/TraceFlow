@@ -124,7 +124,8 @@
       const fbMatch = u.pathname.match(/\/(?:reel|videos|posts|permalink)\/(\d{6,})/);
       if (fbMatch) return fbMatch[1];
 
-      const igMatch = u.pathname.match(/\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/);
+      // "/reels/audio/<number>/" is a sound, not a work.
+      const igMatch = u.pathname.match(/\/(?:reel|reels|p|tv)\/(?!audio(?:\/|$))([A-Za-z0-9_-]{5,})/);
       if (igMatch) return igMatch[1];
 
       const tkDyMatch = u.pathname.match(/\/(?:video|photo|note|slides)\/(\d{15,22})/);
@@ -494,7 +495,7 @@
     if (typeof text !== 'string' || !/[fF]ollower|followers_count|"fans"|"fan"/.test(text)) return;
     const words = (value, limit) => typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : undefined;
     const count = value => Number.isSafeInteger(value) && value >= 0 ? value :
-      typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : typeof value === 'string' && /^\d+(?:\.\d+)?\s*[万亿萬億wWkKmM]\+?$/.test(value) ? value : undefined;
+      typeof value === 'string' && /^\d+$|^\d{1,3}(?:,\d{3})+$/.test(value) ? Number(value.replaceAll(',', '')) : typeof value === 'string' && /^\d+(?:\.\d+)?\s*[万亿萬億wWkKmM]\+?$/.test(value) ? value : undefined;
     const link = value => { try { const url = new URL(value); return /^https?:$/.test(url.protocol) ? url.href : undefined; } catch { return undefined; } };
     const joined = value => {
       const time = typeof value === 'string' && !/^\d+$/.test(value) ? Date.parse(value) / 1000 : Number(value);
@@ -502,6 +503,11 @@
     };
     const readers = {
       x(node) {
+        const owner = node.legacy && node.core?.user_results?.result;
+        if (owner) {
+          const found = readers.x(owner);
+          return found && [found[0], found[1], node.rest_id];
+        }
         const user = node.legacy;
         const handle = node.core?.screen_name || user?.screen_name;
         if (!handle || user?.followers_count == null) return null;
@@ -519,11 +525,13 @@
       },
       douyin(node) {
         const user = node.author || node.authorInfo || (node.sec_uid || node.secUid ? node : null);
-        const followers = count(user?.follower_count ?? user?.followerCount ?? user?.mplatform_followers_count);
+        // Works in a feed carry 0 where Douyin leaves a number out; only a number above 0 says something.
+        const known = (...values) => values.map(count).find(value => value);
+        const followers = known(user?.follower_count, user?.followerCount, user?.mplatform_followers_count);
         const key = user?.sec_uid || user?.secUid;
-        if (!key || followers == null) return null;
-        return [key, { name: words(user.nickname, 80), handle: words(user.unique_id || user.uniqueId, 40), followers, following: count(user.following_count ?? user.followingCount),
-          likes: count(user.total_favorited ?? user.totalFavorited), works: count(user.aweme_count ?? user.awemeCount), bio: words(user.signature || user.desc, 600),
+        if (!key || !user.nickname) return null;
+        return [key, { name: words(user.nickname, 80), handle: words(user.unique_id || user.uniqueId, 40), followers, following: known(user.following_count, user.followingCount),
+          likes: known(user.total_favorited, user.totalFavorited), works: known(user.aweme_count, user.awemeCount), bio: words(user.signature || user.desc, 600),
           place: words((user.ip_location || user.ipLocation)?.replace(/^IP属地[：:]\s*/, ''), 40) }, node.aweme_id || node.awemeId];
       },
       instagram(node) {
@@ -605,6 +613,101 @@
     for (const char of code.slice(0, 11)) id = id * 64n + BigInt(alphabet.indexOf(char));
     const seconds = Math.floor((Number(id >> 23n) + 1314220021721) / 1000);
     return seconds > 1314220021 && seconds <= Date.now() / 1000 ? seconds : null;
+  }
+
+  // "2,872 万位粉丝", "28.7M followers", "28,7 Mio. Follower" -> a number.
+  function readAmount(text) {
+    const found = /(\d[\d.,\s’']*)\s*(千|천|万|萬|만|亿|億|억|K\b|M\b|B\b|mil\b|mille\b|Tsd|Mio|Mill|millones|millions?|Mrd)?/i.exec(typeof text === 'string' ? text : '');
+    if (!found) return null;
+    const digits = found[1].trim().replace(/[\s’']/g, '').replace(/[.,](?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+    const unit = (found[2] || '').toLowerCase();
+    const scale = /^(?:千|천|k|mil|mille|tsd)$/.test(unit) ? 1e3 : /^[万萬만]$/.test(unit) ? 1e4 : /^(?:m|mio|mill|millones|millions?)$/.test(unit) ? 1e6 : /^[亿億억]$/.test(unit) ? 1e8 : /^(?:b|mrd)$/.test(unit) ? 1e9 : 1;
+    const value = Math.round(Number(digits) * scale);
+    return Number.isSafeInteger(value) ? value : null;
+  }
+
+  // What a public Facebook page's "Videos" tab says about its owner and their latest videos.
+  function facebookPage(html) {
+    const decode = text => text.replace(/&#x([\da-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16))).replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+      .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const meta = name => decode(new RegExp(`<meta property="${name}" content="([^"]*)"`).exec(html)?.[1] || '').trim();
+    const info = {};
+    const latest = [];
+    const all = [];
+    const stack = parseJsonBlocksFromText(html);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      for (const item of Array.isArray(node.profile_social_context?.content) ? node.profile_social_context.content : []) {
+        const kind = /\/(followers|following)\/?(?:[?#]|$)|[?&]sk=(followers|following)\b/.exec(item?.uri || '');
+        const amount = kind && readAmount(item.text?.text);
+        if (amount != null) info[kind[1] || kind[2]] = amount;
+      }
+      if (Array.isArray(node.latest_videos?.edges)) latest.push(...node.latest_videos.edges.map(edge => edge?.node));
+      if (node.play_count != null && node.publish_time) all.push(node);
+    }
+    if (info.followers == null) return null;
+    // The page shows the number shortened; its description has all digits.
+    const about = /(\d[\d.,\s]*)[^\d·]{1,40}·\s*[\d.,\s]+[^.。]{1,60}[.。]\s*([\s\S]*)$/.exec(meta('og:description'));
+    const exact = about && Number(about[1].replace(/\D/g, ''));
+    if (exact && Math.abs(exact - info.followers) <= info.followers * 0.06) info.followers = exact;
+    if (about?.[2]) info.bio = about[2].slice(0, 600);
+    const name = meta('og:title').replace(/\s*\|\s*Facebook$/, '');
+    if (name) info.name = name.slice(0, 80);
+    const works = new Map();
+    for (const node of latest.some(node => node?.play_count != null) ? latest : all) {
+      if (!node || !/^\d+$/.test(String(node.id)) || !Number.isSafeInteger(node.play_count) || !isValidUnixSeconds(node.publish_time)) continue;
+      const likes = node.feedback?.reaction_count?.count;
+      works.set(String(node.id), { id: String(node.id), plays: node.play_count, unix: node.publish_time, ...(Number.isSafeInteger(likes) ? { likes } : {}) });
+    }
+    return { info, works: [...works.values()].sort((a, b) => b.unix - a.unix) };
+  }
+
+  // Where a Xiaohongshu note keeps its video: one list per codec, the uploaded original, or some other address inside.
+  // common: only the formats that every player knows.
+  function xiaohongshuVideo(note, common = false) {
+    const video = note?.video;
+    if (!video || typeof video !== 'object') return null;
+    const onSite = (raw) => { try { const url = new URL(raw); return /(?:^|\.)xhscdn\.com$/.test(url.hostname) ? url.href.replace(/^http:/, 'https:') : null; } catch { return null; } };
+    const stream = video.media?.stream || video.stream || {};
+    for (const codec of common ? ['h265', 'h264'] : [...new Set(['h265', 'h264', 'av1', 'h266', ...Object.keys(stream)])]) {
+      for (const item of Array.isArray(stream[codec]) ? stream[codec] : []) {
+        for (const raw of [item?.masterUrl, item?.master_url, ...[item?.backupUrls, item?.backup_urls].flat()]) if (onSite(raw)) return onSite(raw);
+      }
+    }
+    if (common) return null;
+    const key = video.consumer?.originVideoKey || video.consumer?.origin_video_key || video.originVideoKey || video.origin_video_key;
+    if (typeof key === 'string' && /^[\w./-]+$/.test(key)) return 'https://sns-video-bd.xhscdn.com/' + key.replace(/^\/+/, '');
+    const stack = [video];
+    while (stack.length) {
+      for (const value of Object.values(stack.pop())) {
+        if (value && typeof value === 'object') stack.push(value);
+        else if (typeof value === 'string' && /\.mp4(?:\?|$)|\/stream\//.test(value) && onSite(value)) return onSite(value);
+      }
+    }
+    return null;
+  }
+
+  // The numeric media ID behind a shortcode, as Instagram's own web requests use it.
+  function instagramMediaId(code) {
+    if (typeof code !== 'string' || !/^[\w-]{11}$/.test(code)) return null;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let id = 0n;
+    for (const char of code) id = id * 64n + BigInt(alphabet.indexOf(char));
+    return String(id);
+  }
+
+  // Account numbers that come along with Instagram's works: [username, number].
+  function* instagramUserIds(text) {
+    if (typeof text !== 'string' || !text.includes('"pk"')) return;
+    const stack = parseJsonBlocksFromText(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      if (typeof node.username === 'string' && /^[\w.]+$/.test(node.username) && /^\d+$/.test(String(node.pk ?? ''))) yield [node.username.toLowerCase(), String(node.pk)];
+    }
   }
 
   // Which Instagram works are videos, and who posted them. Photos never have a play count.
@@ -738,7 +841,7 @@
   }
 
   function* metaVideoPlayCounts(text, platform) {
-    if (typeof text !== 'string' || !/(?:play_count|video_view_count)/.test(text)) return;
+    if (typeof text !== 'string' || !/(?:play_count|view_count)/.test(text)) return;
     const stack = parseJsonBlocksFromText(text);
     if (!stack.length && /^\s*(?:for \(;;\);|[\[{])/.test(text)) {
       for (const line of text.split('\n')) {
@@ -763,7 +866,7 @@
       if (typeof id !== 'string' && !Number.isSafeInteger(id)) continue;
       if (!(instagram ? /^[\w-]{5,}$/ : /^\d{6,}$/).test(String(id))) continue;
 
-      const plays = exact(video.video_play_count) ?? exact(video.play_count) ??
+      const plays = exact(video.video_play_count) ?? exact(video.play_count) ?? exact(video.ig_play_count) ??
         exact(node.short_form_video_context?.play_count);
       const reduced = video.play_count_reduced ?? node.short_form_video_context?.play_count_reduced;
       const reducedText = reduced?.text ?? reduced;
@@ -771,7 +874,7 @@
       if (typeof short === 'string' && /^\d{1,3}(?:,\d{3})+$/.test(short)) {
         short = short.replaceAll(',', '');
       }
-      const views = exact(video.video_view_count);
+      const views = exact(video.video_view_count) ?? (instagram ? exact(video.view_count) : null);
       const formatted = typeof short === 'string' && isLocalizedPlayCount(short);
       const display = formatted ? short : exact(short);
       const count = plays ?? display ?? views;
@@ -1773,7 +1876,13 @@
     facebookWorkDates,
     instagramWorkDates,
     instagramVideos,
+    instagramUserIds,
+    instagramMediaId,
+    xiaohongshuVideo,
+    readAmount,
+    facebookPage,
     workStats,
+    parseJsonBlocksFromText,
     workAuthors,
     parseJsonBlocksFromText,
     extractInstagramIdUnix,

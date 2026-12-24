@@ -441,7 +441,7 @@
       }
       const own = ownerOf(v);
       if (!own || own.key !== m.browser.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
-      const urls = site.browserMedia(v, own);
+      const urls = pageMediaUrls(v, own);
       if (!urls.length) throw new Error(tr('没找到视频'));
       el.append(
         topBar(tr('正在下载'), { mark: icon('download', 18), onX: stop, xLabel: tr('取消') }).el,
@@ -1189,6 +1189,15 @@
   }
   const noHash = u => String(u || '').split('#')[0];
 
+  // Instagram / Facebook：视频地址跟着帖子一起到了网页里（traceflowPageMedia 由 tracecut/content/content.js 提供），
+  // 直接用它下，不再去问网站；网站限制读取的时候也能下。几个视频的帖子不走这条
+  function pageMediaUrls(v, own) {
+    const direct = site.browserMedia?.(v, own) || [];
+    if (direct.length || own.of > 1) return direct;
+    const known = globalThis.traceflowPageMedia?.(own.key);
+    return known?.mediaType === 'video' && known.videoUrl ? [known.videoUrl] : [];
+  }
+
   async function mediaOf(v) {
     if (!v) return { kind: 'unknown', url: '', name: '', img: '', dur: '' };
     let item = null;
@@ -1197,7 +1206,7 @@
     if (own === null) return { kind: 'unknown', url: '', name: '', img: v.poster || '', dur: isFinite(v.duration) && v.duration ? clock(v.duration) : '' };
     if (own) {
       const dur = isFinite(v.duration) && v.duration ? clock(v.duration) : '';
-      const browserUrls = site.browserMedia?.(v, own) || [];
+      const browserUrls = pageMediaUrls(v, own);
       if (browserUrls.length) return {
         kind: 'file', own, browser: { key: own.key, urls: browserUrls, duration: v.duration },
         url: own.url, name: pageTitle(), img: v.poster || pageImg(), dur,
@@ -1459,7 +1468,7 @@
           kids.push(h('div', { class: 'cx-note', data: { tone: k ? k.tone : 'warn' }, style: 'margin:2px 4px 6px' }, icon(k ? k.ico : 'alert', 16), h('div', { class: 'grow' }, (f && f.message) || mm.probeErr.message, hint ? h('small', { text: hint }) : null)));
         }
         opts = f && ['drm', 'unavailable', 'no_media'].includes(f.code) ? [] : [{ ch: { q: 'best' }, label: tr('仍然交给 Captae'), sub: tr('按最清晰的下载'), size: '' }];
-        if (f && ['need_verify', 'need_login', 'unsupported'].includes(f.code)) {
+        if (f && ['need_verify', 'need_login', 'unsupported', 'rate_limited'].includes(f.code)) {
           try {
             const host = new URL(m.url).hostname;
             if (['douyin.com','kuaishou.com','xiaohongshu.com','tiktok.com','instagram.com','facebook.com','x.com','twitter.com'].some(d => host === d || host.endsWith('.'+d))) opts.unshift({ tracecut: true, label: 'TraceCut', size: '' });

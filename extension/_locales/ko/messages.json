@@ -23,6 +23,42 @@
   "metaLess": {
     "message": "접기"
   },
+  "anTypical": {
+    "message": "평소 재생"
+  },
+  "anEngagement": {
+    "message": "참여율"
+  },
+  "anReach": {
+    "message": "재생/팔로워"
+  },
+  "anPace": {
+    "message": "게시 간격"
+  },
+  "anDays": {
+    "message": "$1일마다"
+  },
+  "anBest": {
+    "message": "최고 재생"
+  },
+  "anSample": {
+    "message": "최근 $1개 기준"
+  },
+  "anTimes": {
+    "message": "평소의 $1배"
+  },
+  "metaLikes": {
+    "message": "좋아요 $1"
+  },
+  "metaComments": {
+    "message": "댓글 $1"
+  },
+  "metaHourly": {
+    "message": "시간당 평균 재생: 재생수 ÷ 게시 후 경과 시간"
+  },
+  "metaViewsLater": {
+    "message": "재생수 잠시 후 재시도"
+  },
   "metaPublished": {
     "message": "게시일 $1"
   },
