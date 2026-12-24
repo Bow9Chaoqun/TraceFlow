@@ -309,7 +309,7 @@ async fn browser_work(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Val
 async fn browser_sync(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, Response> {
     authed(&s, &h).map_err(IntoResponse::into_response)?;
     let path = b["path"].as_str().unwrap_or_default();
-    s.core.sync_browser_download(std::path::Path::new(path), b["url"].as_str().unwrap_or_default(), b["title"].as_str().unwrap_or_default()).await
+    s.core.sync_browser_receipt(std::path::Path::new(path), b["url"].as_str().unwrap_or_default(), b["title"].as_str().unwrap_or_default(), b["asset"].as_i64()).await
         .map(Json).map_err(|e| ApiError(e).into_response())
 }
 

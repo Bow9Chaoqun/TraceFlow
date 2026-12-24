@@ -359,6 +359,7 @@
   "{n}秒后自动恢复": "Automatische Wiederaufnahme in {n} Sekunden",
   "候选文件的媒体类型不一致": "Medientyp der Kandidatendatei stimmt nicht überein",
   "内容已更新，请重新打开后再保存": "Inhalt wurde geändert. Vor dem Speichern erneut öffnen",
+  "这个文件已经在素材库里了，请选择其他文件": "Diese Datei ist bereits in der Mediathek. Wähle eine andere Datei",
   "原文件已经恢复或不可访问，已保留原记录": "Originaldatei wieder verfügbar oder nicht prüfbar. Ursprünglicher Eintrag bleibt erhalten",
   "导出素材包": "Medienpaket exportieren",
   "建立内容索引": "Inhaltsindex erstellen",

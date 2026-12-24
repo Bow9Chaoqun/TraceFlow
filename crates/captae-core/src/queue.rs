@@ -599,7 +599,8 @@ impl Core {
     }
 
     pub fn pause_all(&self) {
-        let ids: Vec<JobId> = self.raw_jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue)).map(|j| j.id).collect();
+        // 等着自动重试的也停下，不然点了「全部暂停」过几十秒它又自己开始下
+        let ids: Vec<JobId> = self.raw_jobs().into_iter().filter(|j| matches!(j.state, JobState::Run | JobState::Queue) || (j.state == JobState::Failed && j.retry_at.is_some())).map(|j| j.id).collect();
         for id in ids {
             let _ = self.act(id, JobAction::Pause);
         }
@@ -2011,6 +2012,24 @@ mod tests {
         let again=Core::open(open()).await.unwrap();
         let j=again.jobs().into_iter().next().unwrap();
         assert_eq!(j.state,JobState::Pause); assert_eq!(j.auto_retries,2); assert!(j.retry_at.is_none());
+    }
+    #[tokio::test]
+    async fn pause_all_also_holds_jobs_waiting_for_automatic_recovery() {
+        use crate::errors::{ErrorCode, Failure};
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(Options { paths: Paths::portable(dir.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let add = |url: &str| core.add(AddRequest { url: url.into(), ..Default::default() }).unwrap().id;
+        let (waiting, failed) = (add("https://example.invalid/a.mp4"), add("https://example.invalid/b.mp4"));
+        for (id, code) in [(waiting, ErrorCode::Network), (failed, ErrorCode::Unavailable)] {
+            core.act(id, JobAction::Pause).unwrap();
+            core.handle(id).update(|j| fail_job(j, Failure::new(code, "fixture", "fixture")));
+        }
+        assert!(core.job(waiting).unwrap().retry_at.is_some());
+        core.pause_all();
+        let j = core.job(waiting).unwrap();
+        assert_eq!(j.state, JobState::Pause);
+        assert!(j.retry_at.is_none());
+        assert_eq!(core.job(failed).unwrap().state, JobState::Failed, "a final failure keeps its reason");
     }
     #[test]
     fn sites() {

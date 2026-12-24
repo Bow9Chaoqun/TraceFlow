@@ -362,6 +362,7 @@
   },
   "候选文件的媒体类型不一致": "The candidate has a different media type",
   "内容已更新，请重新打开后再保存": "This content changed. Reopen it before saving.",
+  "这个文件已经在素材库里了，请选择其他文件": "This file is already in the library. Choose another file.",
   "原文件已经恢复或不可访问，已保留原记录": "The original file is available again or cannot be checked. The original record was kept.",
   "导出素材包": "Export material package",
   "建立内容索引": "Build content index",

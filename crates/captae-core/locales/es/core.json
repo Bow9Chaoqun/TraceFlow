@@ -359,6 +359,7 @@
   "{n}秒后自动恢复": "Recuperación automática en {n} segundos",
   "候选文件的媒体类型不一致": "El tipo de medio del archivo no coincide",
   "内容已更新，请重新打开后再保存": "El contenido cambió. Vuelve a abrirlo antes de guardar",
+  "这个文件已经在素材库里了，请选择其他文件": "Este archivo ya está en la biblioteca. Elige otro",
   "原文件已经恢复或不可访问，已保留原记录": "El archivo original volvió a estar disponible o no se pudo comprobar. Se conservó el registro",
   "导出素材包": "Exportar paquete de materiales",
   "建立内容索引": "Crear índice de contenido",

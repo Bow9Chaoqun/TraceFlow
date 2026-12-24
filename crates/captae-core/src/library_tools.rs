@@ -176,6 +176,10 @@ pub struct DuplicateGroup {
     pub assets: Vec<Asset>,
 }
 fn work_key(a: &Asset) -> Option<String> {
+    // One post can hold many different pictures; only identical bytes make images duplicates.
+    if a.kind == "image" {
+        return None;
+    }
     for raw in [&a.url, &a.page] {
         let Ok(u) = url::Url::parse(raw) else {
             continue;
@@ -203,7 +207,12 @@ fn work_key(a: &Asset) -> Option<String> {
                 "video" | "videos" | "status" | "reel" | "p" | "shorts"
             ) && !p[1].is_empty()
         }) {
-            return Some(format!("{h}:{}:{}", pair[0], pair[1]));
+            // Parts of a multi-part video share the path and differ only in `p`.
+            let part = u
+                .query_pairs()
+                .find(|(k, v)| k == "p" && v != "1")
+                .map_or(String::new(), |(_, v)| format!(":{v}"));
+            return Some(format!("{h}:{}:{}{part}", pair[0], pair[1]));
         }
     }
     None
@@ -219,7 +228,11 @@ pub fn duplicates(lib: &Library, token: &CancellationToken) -> Result<Vec<Duplic
     let mut works: BTreeMap<String, Vec<Asset>> = BTreeMap::new();
     for a in items {
         check(token)?;
-        let f = fingerprint(lib, &a, token)?;
+        // One unreadable or changing file must not hide every other duplicate.
+        let Ok(f) = fingerprint(lib, &a, token) else {
+            check(token)?;
+            continue;
+        };
         hashes.entry(f.sha256).or_default().push(a.clone());
         if let Some(key) = work_key(&a) {
             works.entry(key).or_default().push(a);
@@ -275,6 +288,13 @@ pub struct RelinkScan {
     pub scanned: usize,
     pub truncated: bool,
 }
+/// Library paths, resolved: a file that already has a record cannot be linked to a second one.
+fn library_files(lib: &Library) -> Result<HashSet<PathBuf>> {
+    Ok(all(lib)?
+        .into_iter()
+        .filter_map(|a| std::fs::canonicalize(a.path).ok())
+        .collect())
+}
 pub fn relink_file(
     lib: &Library,
     id: i64,
@@ -283,6 +303,10 @@ pub fn relink_file(
 ) -> Result<Candidate> {
     let a = asset(lib, id)?;
     let path = std::fs::canonicalize(path)?;
+    ensure!(
+        !library_files(lib)?.contains(&path),
+        tr!("这个文件已经在素材库里了，请选择其他文件")
+    );
     let f = hash(&path, token)?;
     Ok(Candidate {
         asset_id: id,
@@ -301,13 +325,19 @@ pub fn scan_relinks(lib: &Library, root: &Path, token: &CancellationToken) -> Re
     let mut truncated = false;
     while let Some((dir, depth)) = stack.pop() {
         check(token)?;
-        for e in std::fs::read_dir(dir)?.flatten() {
+        // Skip folders and files the system does not let us read, and keep searching the rest.
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
             visited += 1;
             if visited > 10_000 {
                 truncated = true;
                 break;
             }
-            let ty = e.file_type()?;
+            let Ok(ty) = e.file_type() else {
+                continue;
+            };
             if ty.is_symlink() {
                 continue;
             }
@@ -318,13 +348,18 @@ pub fn scan_relinks(lib: &Library, root: &Path, token: &CancellationToken) -> Re
                     truncated = true;
                 }
             } else if ty.is_file() {
-                files.push((e.path(), e.metadata()?.len()));
+                if let Ok(m) = e.metadata() {
+                    files.push((e.path(), m.len()));
+                }
             }
         }
         if visited > 10_000 {
             break;
         }
     }
+    let scanned = files.len();
+    let taken = library_files(lib)?;
+    files.retain(|(p, _)| !taken.contains(p));
     let mut matches = vec![];
     let mut hashed: HashMap<PathBuf, Fingerprint> = HashMap::new();
     for a in all(lib)?
@@ -341,7 +376,10 @@ pub fn scan_relinks(lib: &Library, root: &Path, token: &CancellationToken) -> Re
             let f = if let Some(f) = hashed.get(p) {
                 f.clone()
             } else {
-                let f = hash(p, token)?;
+                let Ok(f) = hash(p, token) else {
+                    check(token)?;
+                    continue;
+                };
                 hashed.insert(p.clone(), f.clone());
                 f
             };
@@ -369,7 +407,7 @@ pub fn scan_relinks(lib: &Library, root: &Path, token: &CancellationToken) -> Re
     }
     Ok(RelinkScan {
         matches,
-        scanned: files.len(),
+        scanned,
         truncated,
     })
 }
@@ -542,11 +580,16 @@ pub fn export_package(
     output: &Path,
     token: &CancellationToken,
 ) -> Result<ExportResult> {
+    // The save dialog already confirmed replacing `output`. Write beside it and swap at the end,
+    // so a cancelled or failed export leaves the previous package alone.
+    let mut name = output.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.partial", crate::util::now_ms()));
+    let temp = output.with_file_name(name);
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(output)?;
-    let partial = crate::tasks::Partial::new(output);
+        .open(&temp)?;
+    let partial = crate::tasks::Partial::new(&temp);
     let mut zip = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
@@ -556,11 +599,10 @@ pub fn export_package(
     let mut seen = HashSet::new();
     for id in ids.iter().copied().filter(|id| seen.insert(*id)) {
         check(token)?;
-        let a = asset(lib, id)?;
-        if !a.exists || !a.path.is_file() {
+        let Some(a) = lib.get(id)?.filter(|a| a.exists && a.path.is_file()) else {
             skipped.push(id);
             continue;
-        }
+        };
         let ext = a
             .path
             .extension()
@@ -568,8 +610,8 @@ pub fn export_package(
             .filter(|s| s.len() <= 10 && s.chars().all(|c| c.is_ascii_alphanumeric()))
             .unwrap_or("bin");
         let name = format!("media/{id}-{}.{}", crate::util::safe_name(&a.title), ext);
-        zip.start_file(&name, opts)?;
         let before = stamp(&a.path)?;
+        zip.start_file(&name, opts.large_file(before.0 >= u64::from(u32::MAX)))?;
         let mut input = File::open(&a.path)?;
         let mut buf = vec![0; 1024 * 1024];
         loop {
@@ -628,7 +670,8 @@ pub fn export_package(
     zip.start_file("manifest.json", opts)?;
     zip.write_all(&serde_json::to_vec_pretty(&serde_json::json!({"format":"TraceFlow material package","version":1,"assets":manifest,"missing":skipped}))?)?;
     check(token)?;
-    zip.finish()?;
+    drop(zip.finish()?);
+    std::fs::rename(&temp, output)?;
     partial.keep();
     Ok(ExportResult {
         path: output.into(),
@@ -706,6 +749,100 @@ mod tests {
         let before = fingerprint(&l, &a, &token).unwrap();
         std::fs::write(&a.path, b"changed-size").unwrap();
         assert_ne!(fingerprint(&l, &a, &token).unwrap().sha256, before.sha256);
+    }
+    #[test]
+    fn gallery_images_and_video_parts_are_not_the_same_work() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let mut n = 0;
+        let mut put = |kind: &str, url: &str| {
+            n += 1;
+            let p = d.path().join(format!("{n}.bin"));
+            std::fs::write(&p, format!("file {n}")).unwrap();
+            l.add(&NewAsset { kind: kind.into(), path: p, source_url: url.into(), ..Default::default() }).unwrap()
+        };
+        for kind in ["image", "image", "video"] {
+            put(kind, "https://www.instagram.com/p/ABCdef123/");
+        }
+        put("video", "https://www.bilibili.com/video/BV1xx411c7mD?p=1");
+        put("video", "https://www.bilibili.com/video/BV1xx411c7mD?p=2");
+        let same = [put("video", "https://www.bilibili.com/video/BV1yy411c7mD"), put("video", "https://www.bilibili.com/video/BV1yy411c7mD?p=1")];
+        let groups = duplicates(&l, &CancellationToken::new()).unwrap();
+        assert_eq!(groups.len(), 1);
+        let mut ids: Vec<_> = groups[0].assets.iter().map(|a| a.id).collect();
+        ids.sort();
+        assert_eq!(ids, same);
+    }
+    #[test]
+    fn export_replaces_the_file_the_user_confirmed_and_keeps_it_on_failure() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let token = CancellationToken::new();
+        let p = d.path().join("a.mp4");
+        std::fs::write(&p, b"video").unwrap();
+        let id = add(&l, &p, "Fixture", "");
+        let out = d.path().join("materials.zip");
+        std::fs::write(&out, b"older package").unwrap();
+        assert!(export_package(&l, &[], &out, &token).is_err());
+        assert_eq!(std::fs::read(&out).unwrap(), b"older package");
+        assert_eq!(export_package(&l, &[id, 999], &out, &token).unwrap().skipped, [999]);
+        let mut zip = zip::ZipArchive::new(File::open(&out).unwrap()).unwrap();
+        assert!(zip.by_name("manifest.json").is_ok());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2, "no temporary file is left");
+    }
+    #[test]
+    #[ignore = "writes a sparse 4 GiB file and a 4 GiB package"]
+    fn export_supports_videos_over_four_gibibytes() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let p = d.path().join("long.mp4");
+        File::create(&p).unwrap().set_len((1 << 32) + 1).unwrap();
+        let id = add(&l, &p, "Long", "");
+        export_package(&l, &[id], &d.path().join("out.zip"), &CancellationToken::new()).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_items_are_skipped_instead_of_stopping_the_scan() {
+        use std::os::unix::fs::PermissionsExt;
+        let chmod = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let token = CancellationToken::new();
+        for name in ["one.mp4", "two.mp4", "locked.mp4"] {
+            let p = d.path().join(name);
+            std::fs::write(&p, b"same").unwrap();
+            add(&l, &p, name, "");
+        }
+        chmod(&d.path().join("locked.mp4"), 0o000);
+        assert_eq!(duplicates(&l, &token).unwrap()[0].assets.len(), 2);
+        let gone = add(&l, &d.path().join("moved.mp4"), "Moved", "");
+        let folder = d.path().join("folder");
+        for sub in ["private", "open"] {
+            std::fs::create_dir_all(folder.join(sub)).unwrap();
+        }
+        std::fs::write(folder.join("open/moved.mp4"), b"clip").unwrap();
+        chmod(&folder.join("private"), 0o000);
+        let scan = scan_relinks(&l, &folder, &token);
+        chmod(&folder.join("private"), 0o700);
+        assert_eq!(scan.unwrap().matches[0].asset.id, gone);
+    }
+    #[test]
+    fn files_already_in_the_library_are_not_relink_candidates() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::memory().unwrap();
+        let token = CancellationToken::new();
+        let folder = std::fs::canonicalize(d.path()).unwrap();
+        let old = folder.join("old.mp4");
+        std::fs::write(&old, b"video").unwrap();
+        let id = add(&l, &old, "Fixture", "");
+        fingerprint(&l, &l.get(id).unwrap().unwrap(), &token).unwrap();
+        let taken = folder.join("taken.mp4");
+        std::fs::rename(&old, &taken).unwrap();
+        add(&l, &taken, "Imported again", "");
+        assert!(scan_relinks(&l, &folder, &token).unwrap().matches.is_empty());
+        assert!(relink_file(&l, id, &taken, &token).is_err());
+        std::fs::copy(&taken, folder.join("free.mp4")).unwrap();
+        assert_eq!(scan_relinks(&l, &folder, &token).unwrap().matches[0].candidates[0].path, folder.join("free.mp4"));
     }
     #[test]
     fn folder_relink_finds_renamed_hashed_files_without_following_symlinks() {
@@ -850,7 +987,7 @@ mod tests {
             .unwrap();
         assert!(!body.contains(&d.path().display().to_string()));
         assert!(l.get(ids[0]).unwrap().unwrap().path.exists());
-        assert!(export_package(&l, &ids, &out, &token).is_err());
+        assert!(export_package(&l, &ids, &out, &token).is_ok(), "the save dialog already confirmed replacing it");
         let cancelled = d.path().join("cancelled.zip");
         let t = CancellationToken::new();
         t.cancel();
@@ -904,7 +1041,9 @@ mod tests {
             "must not replace an existing original"
         );
         let missing = add(l, &d.path().join("gone.mp4"), "Missing", "");
-        let c = relink_file(l, missing, &moved, &token).unwrap();
+        let other = d.path().join("other.mp4");
+        std::fs::write(&other, b"other video").unwrap();
+        let c = relink_file(l, missing, &other, &token).unwrap();
         assert!(!c.exact);
         assert!(
             commit_relink(&core, &c, false, &token).await.is_err(),
@@ -917,8 +1056,8 @@ mod tests {
             commit_relink(&core, &c, true, &token).await.is_err(),
             "must verify media kind"
         );
-        let c = relink_file(l, missing, &moved, &token).unwrap();
-        std::fs::write(&moved, b"changed").unwrap();
+        let c = relink_file(l, missing, &other, &token).unwrap();
+        std::fs::write(&other, b"changed").unwrap();
         assert!(
             commit_relink(&core, &c, true, &token).await.is_err(),
             "must recheck reviewed candidate"

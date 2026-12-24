@@ -23,6 +23,10 @@ impl Drop for Scratch { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&se
 
 pub async fn chat(model: &str, chat: &Chat) -> Result<Reply> {
     let exe = executable().context("Codex CLI is not installed. Install and sign in to Codex, or select an OpenAI API provider.")?;
+    chat_with(exe, model, chat).await
+}
+
+async fn chat_with(exe: PathBuf, model: &str, chat: &Chat) -> Result<Reply> {
     let dir = std::env::temp_dir().join(format!("traceflow-ai-{:032x}", rand::random::<u128>()));
     std::fs::create_dir(&dir)?;
     #[cfg(unix)] {
@@ -54,13 +58,16 @@ pub async fn chat(model: &str, chat: &Chat) -> Result<Reply> {
     command.arg("-");
     let mut child = command.spawn().context("Could not start Codex CLI")?;
     let mut stdin = child.stdin.take().context("Codex stdin unavailable")?;
-    stdin.write_all(prompt.as_bytes()).await?;
-    drop(stdin);
-    let result = tokio::time::timeout(chat.timeout, child.wait_with_output()).await.context("Codex request timed out")??;
+    // Read while writing: Codex may stop early (not signed in), and its own message explains why,
+    // unlike the broken pipe this side sees.
+    let write = async move { stdin.write_all(prompt.as_bytes()).await };
+    let (written, result) = tokio::time::timeout(chat.timeout, async { tokio::join!(write, child.wait_with_output()) }).await.context("Codex request timed out")?;
+    let result = result?;
     if !result.status.success() {
         let detail = String::from_utf8_lossy(&result.stderr);
         bail!("Codex request failed: {}", detail.chars().rev().take(1200).collect::<String>().chars().rev().collect::<String>());
     }
+    written?;
     let text = std::fs::read_to_string(output).context("Codex returned no reply")?;
     if text.trim().is_empty() { bail!("Codex returned an empty reply"); }
     Ok(Reply {text,usage:Usage::default()})
@@ -68,6 +75,16 @@ pub async fn chat(model: &str, chat: &Chat) -> Result<Reply> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_early_exit_reports_the_reason_from_codex() {
+        use crate::llm::{Chat,Part};
+        let d = tempfile::tempdir().unwrap();
+        let exe = crate::tools::testkit::fake(d.path(), "codex", "echo 'Not logged in' >&2; exit 1", "");
+        let request = Chat::new("system",vec![Part::Text("x".repeat(4 << 20))]);
+        let error = super::chat_with(exe, "default", &request).await.err().unwrap().to_string();
+        assert!(error.contains("Not logged in"), "{error}");
+    }
     #[tokio::test]
     #[ignore = "uses the locally signed-in Codex account"]
     async fn local_codex_can_read_images_and_return_json() {

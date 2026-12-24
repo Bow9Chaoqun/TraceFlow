@@ -17,6 +17,7 @@ import { fileSrc } from "@/lib/bridge";
 import { siteLabel } from "@/lib/detect";
 import { clock, mb, whenLabel } from "@/lib/format";
 import { REVEAL } from "@/lib/os";
+import { useSecondsUntil } from "@/lib/hooks";
 import { jobAction, setVariant } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { Countdown, Elapsed, Icon, IconSwap, ProgressBar, SiteIcon, Swap, Thumb, TipIcon } from "@/parts";
@@ -154,6 +155,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
 type BlockProps = { j: Job; view: View; waitKind?: "login" | "verify"; site: string; ahead: number; shake: boolean; minute: number; onAskCancel: (j: Job) => void };
 
 function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProps) {
+  useSecondsUntil(view === "fail" ? j.retryAt : null);
   switch (view) {
     case "rec":
       return <RecBlock j={j} onAskCancel={onAskCancel} />;

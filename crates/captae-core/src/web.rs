@@ -502,11 +502,26 @@ impl Core {
         }
     }
 
+    /// A receipt repeats every minute. Once it has an asset, follow that asset instead of
+    /// importing the file again after the user moved it or took it out of the library.
+    pub async fn sync_browser_receipt(&self, path: &Path, source: &str, title: &str, known: Option<i64>) -> Result<serde_json::Value> {
+        if let Some(id) = known {
+            if self.lib.by_path(path)?.is_none() {
+                return Ok(match self.lib.get(id)? {
+                    Some(asset) => serde_json::json!({"id":id,"missing":!asset.path.is_file()}),
+                    None => serde_json::json!({"id":id,"missing":!path.is_file(),"removed":true}),
+                });
+            }
+        }
+        self.sync_browser_download(path, source, title).await
+    }
+
     /// Register the browser's original file: no copy, move, or second HTTP request.
     pub async fn sync_browser_download(&self, path: &Path, source: &str, title: &str) -> Result<serde_json::Value> {
         if !path.is_absolute() { bail!("absolute download path required"); }
         if let Some(asset) = self.lib.by_path(path)? {
-            self.emit(Event::Library);
+            // Receipts repeat; reload the library view only when a file has gone missing.
+            if !path.is_file() { self.emit(Event::Library); }
             return Ok(serde_json::json!({"id":asset.id,"missing":!path.is_file()}));
         }
         let stat = match std::fs::symlink_metadata(path) {
@@ -758,6 +773,14 @@ mod tests {
         assert_eq!(core.lib.count().unwrap(),1);
         let id = first["id"].as_i64().unwrap();
         assert_eq!(core.lib.get(id).unwrap().unwrap().path,path);
+        // Taken out of the library with the file kept: the next receipt must not bring it back.
+        let kept = d.path().join("kept.mp4"); std::fs::write(&kept,b"another video fixture").unwrap();
+        let other = core.sync_browser_receipt(&kept,"https://www.tiktok.com/@author/video/456","",None).await.unwrap()["id"].as_i64().unwrap();
+        core.lib.remove(other).unwrap();
+        let receipt = core.sync_browser_receipt(&kept,"https://www.tiktok.com/@author/video/456","",Some(other)).await.unwrap();
+        assert_eq!((receipt["removed"].as_bool(),receipt["missing"].as_bool()),(Some(true),Some(false)));
+        assert_eq!(core.lib.count().unwrap(),1);
+        assert_eq!(core.sync_browser_receipt(&path,url,"",Some(id)).await.unwrap()["id"],first["id"]);
         std::fs::remove_file(&path).unwrap();
         assert!(!core.lib.get(id).unwrap().unwrap().exists);
         let deleted = core.sync_browser_download(&path,url,"作品").await.unwrap();

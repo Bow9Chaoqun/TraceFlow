@@ -26,6 +26,19 @@ export function useMinute(active: boolean): number {
   return n;
 }
 
+/** 每秒重画一次，直到 until（毫秒时间戳）那一刻：让「N 秒后自动恢复」跟着走；没有 until 时不计时 */
+export function useSecondsUntil(until: number | null | undefined): void {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!until) return;
+    const timer = setInterval(() => {
+      tick((x) => x + 1);
+      if (Date.now() >= until) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+}
+
 /** 元素宽度够不够 min（ResizeObserver）；deps 变了重新绑定（元素换了的时候）。
  *  guess：第一次画之前先估一个，估对了就不会「先按宽版画、量完再改成窄版」，列表也不会因此在载入时做布局动画 */
 export function useWideEnough(ref: RefObject<HTMLElement | null>, min: number, deps: DependencyList = [], guess?: () => boolean): boolean {
