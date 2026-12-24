@@ -5,6 +5,24 @@
   "metaPlayCount": {
     "message": "再生回数 $1"
   },
+  "metaViews": {
+    "message": "表示回数 $1"
+  },
+  "metaFollowers": {
+    "message": "フォロワー $1"
+  },
+  "metaFollowing": {
+    "message": "フォロー中 $1"
+  },
+  "metaJoined": {
+    "message": "$1 登録"
+  },
+  "metaMore": {
+    "message": "詳細"
+  },
+  "metaLess": {
+    "message": "閉じる"
+  },
   "metaPublished": {
     "message": "公開日 $1"
   },

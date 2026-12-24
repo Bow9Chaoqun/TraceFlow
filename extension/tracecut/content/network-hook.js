@@ -35,7 +35,12 @@
     'noteDetailMap',
     'imageList',
     'originVideoKey',
-    'note_card'
+    'note_card',
+    'favorite_count',
+    'viewCount',
+    'follower_count',
+    'ownerCount',
+    'basicInfo'
   ];
 
   let contentReady = false;

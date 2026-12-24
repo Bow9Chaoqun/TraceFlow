@@ -5,6 +5,24 @@
   "metaPlayCount": {
     "message": "재생 수 $1"
   },
+  "metaViews": {
+    "message": "조회수 $1"
+  },
+  "metaFollowers": {
+    "message": "팔로워 $1"
+  },
+  "metaFollowing": {
+    "message": "팔로잉 $1"
+  },
+  "metaJoined": {
+    "message": "$1 가입"
+  },
+  "metaMore": {
+    "message": "더 보기"
+  },
+  "metaLess": {
+    "message": "접기"
+  },
   "metaPublished": {
     "message": "게시일 $1"
   },

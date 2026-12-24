@@ -472,6 +472,155 @@
     }
   }
 
+  // Caption and cover, so that a panel can show which work it is about.
+  function workLook(node) {
+    const text = value => typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+    const image = value => {
+      const url = Array.isArray(value) ? value[0] : value;
+      return typeof url === 'string' && /^(?:https?:)?\/\//.test(url) ? url.replace(/^(?:http:)?\/\//, 'https://') : null;
+    };
+    const card = node.note_card || node.noteCard || node;
+    const picture = (card.imageList || card.image_list)?.[0] || card.cover;
+    const media = node.legacy?.extended_entities?.media?.[0] || node.legacy?.entities?.media?.[0];
+    const title = text(card.title) || text(card.displayTitle) || text(card.display_title) || text(node.desc) || text(card.desc) ||
+      text(node.legacy?.full_text)?.replace(/\s*https:\/\/t\.co\/\w+$/, '') || text(node.caption?.text) || text(node.caption);
+    const cover = image(node.video?.cover) || image(node.video?.cover?.url_list) || image(node.video?.coverUrlList) || image(node.coverUrl) ||
+      image(picture?.urlDefault) || image(picture?.url_default) || image(media?.media_url_https) || image(node.display_uri) || image(node.image_versions2?.candidates?.[0]?.url);
+    return { ...(title ? { title } : {}), ...(cover ? { cover } : {}) };
+  }
+
+  // Public profile details that arrive together with the works. Yields [author key, details, work ID or null].
+  function* workAuthors(text, platform) {
+    if (typeof text !== 'string' || !/[fF]ollower|followers_count|"fans"|"fan"/.test(text)) return;
+    const words = (value, limit) => typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : undefined;
+    const count = value => Number.isSafeInteger(value) && value >= 0 ? value :
+      typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : typeof value === 'string' && /^\d+(?:\.\d+)?\s*[万亿萬億wWkKmM]\+?$/.test(value) ? value : undefined;
+    const link = value => { try { const url = new URL(value); return /^https?:$/.test(url.protocol) ? url.href : undefined; } catch { return undefined; } };
+    const joined = value => {
+      const time = typeof value === 'string' && !/^\d+$/.test(value) ? Date.parse(value) / 1000 : Number(value);
+      return isValidUnixSeconds(time) ? Math.floor(time) : undefined;
+    };
+    const readers = {
+      x(node) {
+        const user = node.legacy;
+        const handle = node.core?.screen_name || user?.screen_name;
+        if (!handle || user?.followers_count == null) return null;
+        return [handle.toLowerCase(), { name: words(node.core?.name || user.name, 80), handle: '@' + handle, followers: count(user.followers_count), following: count(user.friends_count),
+          joined: joined(node.core?.created_at || user.created_at), bio: words(user.description || node.profile_bio?.description, 600),
+          place: words(node.location?.location || user.location, 80), link: link(user.entities?.url?.urls?.[0]?.expanded_url || user.url) }];
+      },
+      tiktok(node) {
+        const user = node.authorStats ? node.author : node.stats?.followerCount != null ? node.user : null;
+        const stats = node.authorStatsV2 || node.authorStats || node.stats;
+        if (!user?.uniqueId || stats?.followerCount == null) return null;
+        return [user.uniqueId.toLowerCase(), { name: words(user.nickname, 80), handle: '@' + user.uniqueId, followers: count(stats.followerCount), following: count(stats.followingCount),
+          likes: count(stats.heartCount ?? stats.heart), works: count(stats.videoCount), joined: joined(user.createTime), bio: words(user.signature, 600), link: link(user.bioLink?.link) },
+        node.authorStats ? node.id : null];
+      },
+      douyin(node) {
+        const user = node.author || node.authorInfo || (node.sec_uid || node.secUid ? node : null);
+        const followers = count(user?.follower_count ?? user?.followerCount ?? user?.mplatform_followers_count);
+        const key = user?.sec_uid || user?.secUid;
+        if (!key || followers == null) return null;
+        return [key, { name: words(user.nickname, 80), handle: words(user.unique_id || user.uniqueId, 40), followers, following: count(user.following_count ?? user.followingCount),
+          likes: count(user.total_favorited ?? user.totalFavorited), works: count(user.aweme_count ?? user.awemeCount), bio: words(user.signature || user.desc, 600),
+          place: words((user.ip_location || user.ipLocation)?.replace(/^IP属地[：:]\s*/, ''), 40) }, node.aweme_id || node.awemeId];
+      },
+      instagram(node) {
+        const followers = count(node.follower_count ?? node.edge_followed_by?.count);
+        if (typeof node.username !== 'string' || followers == null) return null;
+        return [node.username.toLowerCase(), { name: words(node.full_name, 80), handle: '@' + node.username, followers, following: count(node.following_count ?? node.edge_follow?.count),
+          works: count(node.media_count ?? node.edge_owner_to_timeline_media?.count), bio: words(node.biography, 600), link: link(node.external_url) }];
+      },
+      kuaishou(node) {
+        const user = node.profile;
+        if (!user?.user_id || node.ownerCount?.fan == null) return null;
+        return [String(user.user_id), { name: words(user.user_name, 80), followers: count(node.ownerCount.fan), following: count(node.ownerCount.follow), works: count(node.ownerCount.photo_public), bio: words(user.user_text, 600) }];
+      },
+      xiaohongshu(node) {
+        const user = node.basicInfo || node.basic_info;
+        const total = type => count(node.interactions?.find?.(item => item?.type === type)?.count);
+        const key = user?.redId || user?.red_id;
+        if (!key || total('fans') == null) return null;
+        return [user.nickname, { name: words(user.nickname, 80), handle: String(key), followers: total('fans'), following: total('follows'), likes: total('interaction'),
+          bio: words(user.desc, 600), place: words(user.ipLocation || user.ip_location, 40) }];
+      }
+    };
+    const read = readers[platform];
+    if (!read) return;
+    const stack = parseJsonBlocksFromText(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      const found = read(node);
+      if (found) yield [found[0], Object.fromEntries(Object.entries(found[1]).filter(([, value]) => value !== undefined)), found[2] ? String(found[2]) : null];
+    }
+  }
+
+  // Counts the platform itself sends with each work. Sites shorten some of them ("1.2万"); keep those as text.
+  function* workStats(text, platform) {
+    if (typeof text !== 'string' || !/(?:[pP]lay|[vV]iew|[dD]igg|[lL]iked?|favorite)_?[cC]ount|"views"/.test(text)) return;
+    const count = (...values) => {
+      for (const value of values) {
+        if (typeof value === 'string' && /^\d+$/.test(value) || Number.isSafeInteger(value) && value >= 0) return Number(value);
+        if (typeof value === 'string' && /^\d+(?:\.\d+)?\s*[万亿萬億wWkKmM]\+?$/.test(value.trim())) return value.trim();
+      }
+      return null;
+    };
+    const readers = {
+      tiktok: node => node.stats || node.statsV2 ? [node.id, node.statsV2 || node.stats, s => [count(s.playCount), count(s.diggCount), count(s.commentCount)]] : null,
+      // Douyin reports 0 plays to web pages; that means "not provided".
+      douyin: node => node.statistics || node.stats ? [node.aweme_id || node.awemeId, node.statistics || node.stats,
+        s => [count(s.play_count, s.playCount) || null, count(s.digg_count, s.diggCount), count(s.comment_count, s.commentCount)]] : null,
+      kuaishou: node => node.viewCount != null || node.realLikeCount != null ? [node.id || node.photoId, node,
+        s => [count(s.viewCount), count(s.realLikeCount, s.likeCount), count(s.commentCount)]] : null,
+      xiaohongshu: node => {
+        const info = node.interactInfo || node.interact_info || node.note_card?.interact_info || node.noteCard?.interactInfo;
+        return info ? [node.noteId || node.note_id || node.id, info, s => [null, count(s.likedCount, s.liked_count), count(s.commentCount, s.comment_count)]] : null;
+      },
+      x: node => node.legacy && node.rest_id ? [node.rest_id, node, s => [count(s.views?.count), count(s.legacy.favorite_count), count(s.legacy.reply_count)]] : null,
+      instagram: node => node.like_count != null ? [node.code || node.shortcode, node, s => [null, node.like_and_view_counts_disabled ? null : count(s.like_count), count(s.comment_count)]] : null
+    };
+    const read = readers[platform];
+    if (!read) return;
+    const stack = parseJsonBlocksFromText(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      const found = read(node);
+      if (!found || !/^[\w-]{5,32}$/.test(String(found[0] ?? ''))) continue;
+      const [plays, likes, comments] = found[2](found[1]);
+      if (plays != null || likes != null || comments != null) yield [String(found[0]), { plays, likes, comments, ...workLook(node) }];
+    }
+  }
+
+  // An Instagram shortcode is the media ID in base 64, and the ID starts with its creation time.
+  // That is when the media was uploaded: usually minutes before publishing, sometimes a day or more.
+  function extractInstagramIdUnix(code) {
+    if (typeof code !== 'string' || !/^[\w-]{11,}$/.test(code)) return null;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let id = 0n;
+    for (const char of code.slice(0, 11)) id = id * 64n + BigInt(alphabet.indexOf(char));
+    const seconds = Math.floor((Number(id >> 23n) + 1314220021721) / 1000);
+    return seconds > 1314220021 && seconds <= Date.now() / 1000 ? seconds : null;
+  }
+
+  // Which Instagram works are videos, and who posted them. Photos never have a play count.
+  function* instagramVideos(text) {
+    const stack = parseJsonBlocksFromText(text);
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== 'object') continue;
+      for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+      const id = node.code || node.shortcode;
+      if (typeof id !== 'string' || !/^[\w-]{5,}$/.test(id) || !(node.media_type === 2 || node.is_video === true)) continue;
+      const author = node.user?.username || node.owner?.username;
+      yield [id, typeof author === 'string' && /^[\w.]+$/.test(author) ? author.toLowerCase() : ''];
+    }
+  }
+
   function metaWorkDate(text, platform, targetId) {
     if (!targetId) return null;
     if (platform === 'facebook') {
@@ -1623,6 +1772,11 @@
     metaVideoPlayCounts,
     facebookWorkDates,
     instagramWorkDates,
+    instagramVideos,
+    workStats,
+    workAuthors,
+    parseJsonBlocksFromText,
+    extractInstagramIdUnix,
     extractAllIdTimestamps,
     extractStructuredTikTokItems,
     extractMediaFromHtml,

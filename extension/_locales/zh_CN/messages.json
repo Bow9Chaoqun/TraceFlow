@@ -5,6 +5,24 @@
   "metaPlayCount": {
     "message": "播放量 $1"
   },
+  "metaViews": {
+    "message": "浏览量 $1"
+  },
+  "metaFollowers": {
+    "message": "$1 粉丝"
+  },
+  "metaFollowing": {
+    "message": "$1 关注"
+  },
+  "metaJoined": {
+    "message": "$1 加入"
+  },
+  "metaMore": {
+    "message": "展开"
+  },
+  "metaLess": {
+    "message": "收起"
+  },
   "metaPublished": {
     "message": "发布于 $1"
   },

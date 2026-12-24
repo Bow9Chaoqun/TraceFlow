@@ -5,6 +5,24 @@
   "metaPlayCount": {
     "message": "播放次數 $1"
   },
+  "metaViews": {
+    "message": "瀏覽次數 $1"
+  },
+  "metaFollowers": {
+    "message": "$1 粉絲"
+  },
+  "metaFollowing": {
+    "message": "$1 追蹤中"
+  },
+  "metaJoined": {
+    "message": "$1 加入"
+  },
+  "metaMore": {
+    "message": "展開"
+  },
+  "metaLess": {
+    "message": "收合"
+  },
   "metaPublished": {
     "message": "發布於 $1"
   },

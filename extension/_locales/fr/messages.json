@@ -5,6 +5,24 @@
   "metaPlayCount": {
     "message": "Lectures $1"
   },
+  "metaViews": {
+    "message": "Vues $1"
+  },
+  "metaFollowers": {
+    "message": "$1 abonnés"
+  },
+  "metaFollowing": {
+    "message": "$1 suivis"
+  },
+  "metaJoined": {
+    "message": "Depuis $1"
+  },
+  "metaMore": {
+    "message": "Plus"
+  },
+  "metaLess": {
+    "message": "Moins"
+  },
   "metaPublished": {
     "message": "Publié le $1"
   },
