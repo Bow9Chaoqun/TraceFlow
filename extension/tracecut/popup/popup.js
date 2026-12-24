@@ -1,5 +1,58 @@
+import { icon } from '../../lib/kit.js';
+
 (() => {
-  'use strict';
+  for (const el of document.querySelectorAll('[data-icon]')) el.append(icon(el.dataset.icon, el.classList.contains('small') ? 15 : 18));
+
+  // One row shape for media, archive and download lists.
+  function listRow({ tile, tone, name, href, meta, title, action }) {
+    const row = document.createElement('li');
+    row.className = 'row';
+    const mark = document.createElement('span');
+    mark.className = 'row-tile';
+    if (tone) mark.dataset.tone = tone;
+    mark.append(tile);
+    const body = document.createElement('div');
+    const label = document.createElement(href ? 'a' : 'span');
+    label.className = 'row-name';
+    label.textContent = name;
+    label.title = title || name;
+    if (href) Object.assign(label, { href, target: '_blank', rel: 'noopener noreferrer' });
+    const line = document.createElement('div');
+    line.className = 'row-meta';
+    line.textContent = meta.filter(Boolean).join(' · ');
+    body.append(label, line);
+    row.append(mark, body);
+    if (action) row.append(action);
+    return row;
+  }
+  function emptyRow(text) {
+    const row = document.createElement('li');
+    row.className = 'empty-hint';
+    row.textContent = text;
+    return row;
+  }
+  function iconButton(name, label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'icon-btn';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.append(icon(name, 17));
+    return button;
+  }
+  // Destructive buttons ask once in place instead of clearing on a stray click.
+  function confirmClick(button, run) {
+    const label = button.textContent;
+    let timer;
+    const reset = () => { clearTimeout(timer); button.textContent = label; delete button.dataset.armed; };
+    button.addEventListener('click', () => {
+      if (button.dataset.armed) { reset(); run(); return; }
+      button.dataset.armed = '1';
+      button.textContent = '再点一次确认清空';
+      timer = setTimeout(reset, 3000);
+    });
+    button.addEventListener('blur', reset);
+  }
 
   if (!('switch' in HTMLInputElement.prototype)) {
     import('./input-switch-polyfill.js');
@@ -16,15 +69,29 @@
     return response.v;
   }
   const mediaStatus = document.getElementById('browser-media-status');
-  function status(text) { mediaStatus.textContent = text; mediaStatus.classList.remove('hidden'); }
+  function status(text) { mediaStatus.textContent = text; mediaStatus.classList.remove('hidden'); mediaStatus.scrollIntoView({block:'nearest'}); }
   async function transfer(message,button) {
+    const mark = name => { if (button.classList.contains('icon-btn')) button.replaceChildren(icon(name,17)); };
     button.disabled = true;
+    button.dataset.state = 'busy';
     status('正在下载…');
     try {
       const result = await bridge(message);
       status(result.mode === 'native' ? '已交给本机后台处理，无需打开应用面板。' : result.complete ? '已保存；应用打开后自动同步素材库。' : '已提交浏览器下载，请查看浏览器下载列表。');
-    } catch (error) { status(error.message); }
+      button.dataset.state = 'done';
+      mark('done');
+    } catch (error) { status(error.message); delete button.dataset.state; }
     finally { button.disabled = false; }
+  }
+  const MEDIA = {video:['video','视频'],audio:['music','音频'],image:['image','图片']};
+  const sizeText = bytes => !bytes ? '' : bytes >= 1048576 ? (bytes/1048576).toFixed(bytes >= 104857600 ? 0 : 1) + ' MB' : Math.max(1,Math.round(bytes/1024)) + ' KB';
+  let hasReadout = false;
+  let mediaCount = 0;
+  // One subject at a time: the identified work, else the page's media, else a hint.
+  function arrange() {
+    document.getElementById('browser-media').hidden = hasReadout || !mediaCount;
+    document.getElementById('current-tab-body').hidden = !hasReadout && mediaCount > 0;
+    if (!hasReadout) document.getElementById('current-tab-caption').textContent = mediaCount ? `本页媒体 ${mediaCount} 个` : '当前页面';
   }
   async function loadMedia() {
     const list = document.getElementById('browser-media');
@@ -35,22 +102,26 @@
       const pageUrl = state.page?.url || '';
       const canonical = FBIGParser.isVideoOrPostUrl(pageUrl) &&
         (FBIGParser.extractTargetId(pageUrl) || new URL(pageUrl).pathname.startsWith('/share/'));
-      const items = canonical ? [{id:'work',name:state.page.title || '当前作品',url:state.page.url}] : state.items || [];
+      const items = canonical ? [{id:'work',kind:'video',name:state.page.title || '当前作品',url:state.page.url,host:new URL(pageUrl).hostname}] : state.items || [];
       for (const item of items) {
-        const row = document.createElement('li'); row.className = 'log-row';
-        const label = document.createElement('span'); label.className = 'log-meta'; label.textContent = item.name || item.site || item.kind;
-        const button = document.createElement('button'); button.className = 'ghost-action'; button.textContent = item.hls || item.src === 'page' && !FBIGParser.detectPlatform(item.url) ? '后台下载' : '下载';
+        const [mark,kind] = MEDIA[item.kind] || MEDIA.video;
+        const native = item.hls || item.src === 'page' && !FBIGParser.detectPlatform(item.url);
+        const button = iconButton('download',(native ? '后台下载 ' : '下载 ') + (item.name || kind));
         button.onclick = () => transfer(item.id === 'work' ? {t:'standalone-download',url:item.url} : {t:'browser-download',itemId:item.id},button);
-        row.append(label,button); list.append(row);
+        list.append(listRow({tile:icon(mark,18),name:item.name || item.site || kind,meta:[kind,item.dur,sizeText(item.size),native ? '由应用下载' : '',item.host],action:button}));
       }
-      if (!list.children.length) { const empty = document.createElement('li'); empty.className = 'empty-hint'; empty.textContent = '播放网页媒体后刷新；七平台作品也可直接粘贴链接下载。'; list.append(empty); }
-    } catch (error) { status(error.message); }
+      mediaCount = items.length;
+    } catch (error) { mediaCount = 0; status(error.message); }
+    arrange();
   }
-  document.getElementById('media-refresh').onclick = loadMedia;
-  document.getElementById('download-any-btn').onclick = event => {
-    const url = FBIGParser.extractFirstUrl(document.getElementById('url-input').value);
+  document.getElementById('download-any-btn').onclick = async event => {
+    const button = event.currentTarget;
+    const raw = document.getElementById('url-input').value;
+    const url = FBIGParser.extractFirstUrl(raw);
     if (!url) { status('请先粘贴作品或媒体链接。'); return; }
-    transfer({t:'standalone-download',url},event.currentTarget);
+    button.disabled = true;
+    const opened = await openProfile(raw).finally(() => { button.disabled = false; });
+    if (!opened) await transfer({t:'standalone-download',url},button);
   };
   document.getElementById('desktop-tools').onclick = async () => {
     try { await bridge({t:'open',target:{page:'library'}}); } catch (error) { status(error.message); }
@@ -65,15 +136,12 @@
       const records = sync ? await bridge({t:'download-records'}) : Object.values((await chrome.storage.local.get('traceflow_downloads')).traceflow_downloads || {}).sort((a,b) => b.at-a.at);
       list.replaceChildren();
       for (const record of records.slice(0,30)) {
-        const row = document.createElement('li'); row.className = 'log-row';
-        const label = document.createElement('span'); label.className = 'log-meta';
-        label.textContent = record.title || record.path?.split(/[\\/]/).pop() || '下载中';
-        const detail = document.createElement('small');
-        detail.textContent = record.state === 'interrupted' ? '下载失败' : record.state === 'erased' ? '浏览器记录已清除' : record.exists === false ? '本地文件已删除' : record.sync === 'removed' ? '已从素材库移除' : record.sync === 'imported' ? '已入素材库' : record.sync === 'file' ? '已保存文件' : record.state === 'complete' ? '等待应用入库' : '下载中';
-        detail.title = record.syncError || record.error || '';
-        row.append(label,detail); list.append(row);
+        const [tone,mark,text] = record.state === 'interrupted' ? ['err','alert','下载失败'] : record.state === 'erased' ? ['','info','浏览器记录已清除'] : record.exists === false ? ['warn','alert','本地文件已删除'] :
+          record.sync === 'removed' ? ['','info','已从素材库移除'] : record.sync === 'imported' ? ['ok','done','已入素材库'] : record.sync === 'file' ? ['ok','done','已保存文件'] : record.state === 'complete' ? ['ok','clock','已保存，等待应用入库'] : ['run','download','下载中'];
+        const name = record.title || record.path?.split(/[\\/]/).pop() || '未命名下载';
+        list.append(listRow({tile:icon(mark,18),tone,name,title:[name,record.syncError || record.error].filter(Boolean).join('\n'),meta:[text,record.at ? FBIGParser.formatRelativeTime(new Date(record.at)) : '']}));
       }
-      if (!records.length) { const row = document.createElement('li'); row.className = 'empty-hint'; row.textContent = '下载完成后会在这里记录保存和入库状态。'; list.append(row); }
+      if (!records.length) list.append(emptyRow('下载完成后会在这里记录保存和入库状态。'));
     } catch (error) { status(error.message); }
   }
   document.getElementById('download-record-refresh').onclick = () => loadDownloadRecords();
@@ -125,6 +193,7 @@
       tab.pane.classList.toggle('hidden',!selected);
       if (selected && moveFocus) tab.button.focus();
     }
+    lookupForm.hidden = target !== 'lookup';
     if (target === 'downloads') loadDownloadRecords();
   }
   tabs.forEach((tab,index) => {
@@ -174,7 +243,7 @@
     return Number.isNaN(date.getTime()) ? item.relative : FBIGParser.formatRelativeTime(date);
   }
 
-  function makeCopyButton(label, value, className = 'chip-btn') {
+  function makeCopyButton(label, value, className = 'quiet-btn') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = className;
@@ -194,48 +263,31 @@
     return btn;
   }
 
-  function renderReadout(container, result, sourceTabId = null, shareUrl = result.url) {
+  function renderReadout(container, result, sourceTabId = null, shareUrl = result.url, workTitle = result.title) {
     container.replaceChildren();
 
-    const wrap = document.createElement('div');
-    wrap.className = 'readout';
-
-    const mainRow = document.createElement('div');
-    mainRow.className = 'readout-main';
-
-    const timeEl = document.createElement('time');
-    timeEl.className = 'timecode';
-    timeEl.textContent = result.dateTimeStr;
+    const el = (tag, className, text) => {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text) node.textContent = text;
+      return node;
+    };
+    const title = el('p', 'readout-title', String(workTitle || '').replace(/\s*[-|–_]\s*(抖音|快手|小红书|TikTok|Instagram|Facebook|X)\s*$/i, '').trim());
+    const subRow = el('p', 'readout-sub', `${platformShortTag(result.platform)} · ${currentRelative(result)}发布`);
+    const timeEl = el('time', 'timecode', result.dateTimeStr);
     timeEl.dateTime = result.dateTimeStr.replace(' ','T');
-    timeEl.title = `解析来源：${result.source}`;
+    const sourceRow = el('details', 'source-hint');
+    sourceRow.append(el('summary', '', '时间依据'), el('p', '', result.source));
 
-    const chip = document.createElement('span');
-    chip.className = 'platform-chip';
-    chip.textContent = platformShortTag(result.platform);
-
-    mainRow.append(timeEl, chip);
-
-    const subRow = document.createElement('div');
-    subRow.className = 'readout-sub';
-    const relSpan = document.createElement('span');
-    relSpan.textContent = `${currentRelative(result)}发布`;
-    const srcSpan = document.createElement('details');
-    srcSpan.className = 'source-hint';
-    const summary = document.createElement('summary'); summary.textContent = '时间依据';
-    const source = document.createElement('p'); source.textContent = result.source;
-    srcSpan.append(summary,source);
-    subRow.append(relSpan,srcSpan);
-
-    const actionRow = document.createElement('div');
-    actionRow.className = 'readout-actions';
+    const actionRow = el('div', 'readout-actions');
     actionRow.append(
-      makeCopyButton('复制完整时间', result.dateTimeStr),
+      makeCopyButton('复制时间', result.dateTimeStr),
       makeCopyButton(`复制 ${result.ymd}`, result.ymd)
     );
 
     if (container === currentTabBody) {
-      document.getElementById('browser-media').hidden = true;
-      document.getElementById('browser-media-heading').parentElement.hidden = true;
+      hasReadout = true;
+      arrange();
     }
     const hasImages = Array.isArray(result.imageUrls) && result.imageUrls.length > 0;
     const canDelegateToTab = Boolean(sourceTabId);
@@ -249,16 +301,16 @@
       dlBtn.textContent = defaultTxt;
       dlBtn.addEventListener('click', async () => {
         dlBtn.disabled = true;
-        dlBtn.textContent = '正在保存...';
+        dlBtn.textContent = '正在保存…';
         try {
           if (localMedia) {
             const outcome = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_LOCAL_WORK', url: shareUrl, published: result.unix });
-            dlBtn.textContent = outcome.ok ? defaultTxt : outcome.label;
+            dlBtn.textContent = outcome.ok ? '已保存' : outcome.label;
             dlBtn.title = outcome.ok ? '' : outcome.label;
           } else if (result.platform === 'tiktok' && !hasImages && !result.url?.includes('/photo/')) {
             const response = await chrome.runtime.sendMessage({type:'DOWNLOAD_TIKTOK_WORK', url:result.url, videoUrl:result.videoUrl, sourceTabId});
             if (!response?.ok) throw new Error(response?.error || '下载失败');
-            dlBtn.textContent = defaultTxt;
+            dlBtn.textContent = '已保存';
           } else if (canDelegateToTab) {
             const tabResp = await chrome.tabs.sendMessage(sourceTabId, { type: 'TRIGGER_TAB_DOWNLOAD' });
             dlBtn.textContent = tabResp?.label || (tabResp?.ok ? '已保存' : '下载失败');
@@ -303,32 +355,34 @@
       actionRow.prepend(dlBtn);
     }
 
-    wrap.append(mainRow, subRow, actionRow);
-    container.appendChild(wrap);
+    if (title.textContent) container.append(title);
+    container.append(subRow, timeEl, actionRow, sourceRow);
   }
 
   async function detectCurrentTab() {
-    currentTabCaption.textContent = '当前页面';
-    currentTabBody.className = 'monitor-empty';
-    currentTabBody.textContent = '正在读取当前标签页...';
+    hasReadout = false;
+    currentTabBody.className = 'hint';
+    currentTabBody.textContent = '正在读取当前标签页…';
+    arrange();
 
     const tab = await sourceTab();
     if (!tab?.id || !tab.url) {
-      currentTabBody.textContent = '无法读取当前标签页，请在下方粘贴链接解析。';
+      currentTabBody.textContent = '读不到当前标签页。可以在下面粘贴链接。';
       return;
     }
 
     const platform = FBIGParser.detectPlatform(tab.url);
     if (!platform) {
-      currentTabBody.textContent = '打开抖音、快手、小红书、TK、IG、FB 或 X 视频页即可自动显示时间码。';
+      currentTabBody.textContent = '这个页面还没有发现媒体。先播放视频再重新检测，或在下面粘贴链接。';
       return;
     }
 
     try {
       const resp = await chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_DATE' });
       if (resp?.ok && resp.result) {
-        currentTabBody.className = '';
-        renderReadout(currentTabBody, resp.result, tab.id);
+        currentTabBody.className = 'card';
+        currentTabCaption.textContent = '当前作品';
+        renderReadout(currentTabBody, resp.result, tab.id, resp.result.url, tab.title);
         return;
       }
     } catch {
@@ -339,8 +393,9 @@
         });
         const retry = await chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_DATE' });
         if (retry?.ok && retry.result) {
-          currentTabBody.className = '';
-          renderReadout(currentTabBody, retry.result, tab.id);
+          currentTabBody.className = 'card';
+        currentTabCaption.textContent = '当前作品';
+          renderReadout(currentTabBody, retry.result, tab.id, retry.result.url, tab.title);
           return;
         }
       } catch {
@@ -348,58 +403,25 @@
       }
     }
 
-    currentTabBody.textContent = `当前位于 ${platformShortTag(platform)}，点开具体视频或帖子即可读取发布时间。`;
+    currentTabBody.textContent = `${platformShortTag(platform)}：点开一条作品，就能看到发布时间并下载。`;
   }
 
   function renderLogRows(listEl, items, emptyText) {
-    listEl.replaceChildren();
-    const isEmpty = items.length === 0;
-    listEl.classList.toggle('is-empty', isEmpty);
-
-    if (isEmpty) {
-      const li = document.createElement('li');
-      li.className = 'empty-hint';
-      li.textContent = emptyText;
-      listEl.appendChild(li);
-      return;
-    }
-
-    for (const item of items) {
-      const li = document.createElement('li');
-      li.className = 'log-row';
-
-      const meta = document.createElement('div');
-      meta.className = 'log-meta';
-
-      const top = document.createElement('div');
-      top.className = 'log-top';
-
-      const plat = document.createElement('span');
-      plat.className = 'log-plat';
-      plat.textContent = platformShortTag(item.platform);
-
-      const time = document.createElement('span');
-      time.className = 'log-time';
-      time.textContent = item.dateTimeStr;
-
-      const rel = document.createElement('span');
-      rel.className = 'log-rel';
-      rel.textContent = currentRelative(item);
-
-      top.append(plat, time, rel);
-
-      const urlEl = document.createElement('div');
-      urlEl.className = 'log-url';
-      urlEl.textContent = item.url;
-      urlEl.title = item.url;
-
-      meta.append(top, urlEl);
-
-      const copyBtn = makeCopyButton('复制', `${item.dateTimeStr}\t${item.url}`, 'row-copy-btn');
-
-      li.append(meta, copyBtn);
-      listEl.appendChild(li);
-    }
+    listEl.replaceChildren(...items.map((item) => {
+      const copy = iconButton('copy', '复制时间和链接');
+      copy.addEventListener('click', async () => {
+        const ok = await navigator.clipboard.writeText(`${item.dateTimeStr}\t${item.url}`).then(() => true, () => false);
+        copy.replaceChildren(icon(ok ? 'tick' : 'alert', 17));
+        copy.title = ok ? '已复制' : '复制失败';
+        setTimeout(() => { copy.replaceChildren(icon('copy', 17)); copy.title = '复制时间和链接'; }, 1200);
+      });
+      const safe = /^https?:/.test(item.url) ? item.url : '';
+      return listRow({
+        tile: { xiaohongshu: '红书', tiktok: 'TT', instagram: 'IG', facebook: 'FB' }[item.platform] || platformShortTag(item.platform), name: item.dateTimeStr, href: safe, title: item.url,
+        meta: [currentRelative(item), item.title || item.url.replace(/^https?:\/\/(www\.)?/, '')], action: copy
+      });
+    }));
+    if (!items.length) listEl.append(emptyRow(emptyText));
   }
 
   async function loadHistory() {
@@ -429,7 +451,7 @@
     renderLogRows(
       collectedList,
       items,
-      '浏览视频或图文时，精确发布日期与链接会自动归档于此'
+      '浏览作品时，发布时间和链接会自动记在这里。可以在右上角设置里关掉自动采集。'
     );
   }
 
@@ -465,7 +487,7 @@
 
     lookupBtn.disabled = true;
     lookupBtn.textContent = '解析中';
-    lookupStatus.textContent = '正在提取原始发布时间与媒体源...';
+    lookupStatus.textContent = '正在读取发布时间和媒体…';
     lookupStatus.className = 'notice';
     lookupResult.classList.add('hidden');
 
@@ -547,7 +569,7 @@
     }, 1200);
   });
 
-  clearCollectedBtn.addEventListener('click', async () => {
+  confirmClick(clearCollectedBtn, async () => {
     const status = document.getElementById('archive-clear-status');
     try {
       const result = await chrome.runtime.sendMessage({ type: 'CLEAR_COLLECTED' });
@@ -559,30 +581,9 @@
     }
   });
 
-  refreshTabBtn.addEventListener('click', detectCurrentTab);
-  const localDownloadBtn = document.getElementById('local-download-btn');
-  urlInput.addEventListener('input', () => {
-    const url = FBIGParser.extractFirstUrl(urlInput.value);
-    const platform = FBIGParser.detectPlatform(url);
-    localDownloadBtn.classList.toggle('hidden', Boolean(FBIGParser.profileKey(url)) || !FBIGParser.usesLocalMedia(platform));
-  });
-  localDownloadBtn.addEventListener('click', async () => {
-    localDownloadBtn.disabled = true;
-    lookupStatus.className = 'notice';
-    lookupStatus.textContent = '正在解析，文件将出现在浏览器下载列表…';
-    try {
-      if (await openProfile(urlInput.value)) return;
-      const result = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_LOCAL_WORK', url: urlInput.value });
-      lookupStatus.textContent = result.ok ? '' : result.label;
-      lookupStatus.className = result.ok ? 'notice hidden' : 'notice error';
-    } catch {
-      lookupStatus.textContent = '无法联系扩展后台';
-    } finally {
-      localDownloadBtn.disabled = false;
-    }
-  });
+  refreshTabBtn.addEventListener('click', () => { mediaStatus.classList.add('hidden'); loadMedia(); detectCurrentTab(); });
   lookupForm.addEventListener('submit', handleLookup);
-  clearHistoryBtn.addEventListener('click', async () => {
+  confirmClick(clearHistoryBtn, async () => {
     const status = document.getElementById('history-clear-status');
     try {
       await chrome.storage.local.remove(HISTORY_KEY);
