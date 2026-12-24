@@ -283,10 +283,21 @@
     }
   }
 
-  // TikTok links work with or without the author, so only the ID identifies the work.
+  // TikTok and Xiaohongshu use several link shapes for one work, so only the ID identifies it.
   function workKey(rawUrl) {
-    const id = detectPlatform(rawUrl) === 'tiktok' && extractTargetId(rawUrl);
-    return id ? 'tiktok/' + id : canonicalizePostUrl(rawUrl);
+    const platform = detectPlatform(rawUrl);
+    const id = ['tiktok', 'xiaohongshu'].includes(platform) && extractTargetId(rawUrl);
+    return id ? platform + '/' + id : canonicalizePostUrl(rawUrl);
+  }
+
+  // The link to keep. Xiaohongshu refuses to open a note without its share token.
+  function savedUrl(rawUrl) {
+    const clean = canonicalizePostUrl(rawUrl);
+    if (detectPlatform(rawUrl) !== 'xiaohongshu') return clean;
+    const from = new URL(rawUrl).searchParams;
+    const url = new URL(clean);
+    for (const key of ['xsec_token', 'xsec_source']) if (from.get(key)) url.searchParams.set(key, from.get(key));
+    return url.href;
   }
 
   function pad2(n) {
@@ -1604,6 +1615,7 @@
     isVideoOrPostUrl,
     canonicalizePostUrl,
     workKey,
+    savedUrl,
     formatDateResult,
     parseIsoToUnix,
     extractFromHtml,

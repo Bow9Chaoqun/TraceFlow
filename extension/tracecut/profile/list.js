@@ -149,6 +149,14 @@ async function download(row) {
     if (!result?.ok) throw new Error(result?.label || '下载失败');
     return;
   }
+  // TikTok binds video files to the page session, so use the same path as a single download.
+  if (platform === 'tiktok' && !new URL(item.url).pathname.includes('/photo/')) {
+    if (row.sent.has(0)) return;
+    const result = await chrome.runtime.sendMessage({type:'DOWNLOAD_TIKTOK_WORK',url:item.url});
+    if (!result?.ok) throw new Error(result?.error || result?.label || '下载失败');
+    await trackDownload(row,0,result.downloadId);
+    return;
+  }
   const response = await chrome.runtime.sendMessage({type:'LOOKUP_URL',url:item.url,useTabFallback:true,profileWork:true});
   if (!response?.ok) throw new Error(response?.error || '解析失败');
   const work = response.result;

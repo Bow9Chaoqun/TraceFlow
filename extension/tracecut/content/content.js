@@ -181,7 +181,7 @@
     try {
       const resp = await chrome.runtime.sendMessage({
         type: 'RECORD_COLLECTED',
-        result: { ...result, url: canonUrl, title: document.title }
+        result: { ...result, url: FBIGParser.savedUrl(result.url), title: document.title }
       });
       if (resp?.ok) {
         if (resp.saved) recordedUrls.add(canonUrl);

@@ -45,14 +45,14 @@ async function writeCollected(entry) {
     };
   }
   const list = Array.isArray(data[COLLECTED_KEY]) ? data[COLLECTED_KEY] : [];
-  const targetCanon = FBIGParser.canonicalizePostUrl(entry.url);
+  const link = FBIGParser.savedUrl(entry.url);
   const targetKey = FBIGParser.workKey(entry.url);
   const existingIdx = list.findIndex(
     (item) => FBIGParser.workKey(item.url) === targetKey
   );
   const record = {
-    // Keep the link that names the author when the same work comes back without it.
-    url: (existingIdx !== -1 && list[existingIdx].url.includes('/@') && !targetCanon.includes('/@') ? list[existingIdx].url : targetCanon) || entry.url,
+    // Keep the author or share token when the same work comes back without it.
+    url: ['/@', 'xsec_token='].some(part => list[existingIdx]?.url.includes(part) && !link.includes(part)) ? list[existingIdx].url : link || entry.url,
     platform: entry.platform || 'unknown',
     dateStr: entry.dateStr,
     dateTimeStr: entry.dateTimeStr,
