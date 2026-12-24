@@ -155,7 +155,7 @@ async function download(row) {
   const images = work.imageUrls?.length > 0;
   const media = images ? work.imageUrls : [work.videoUrl].filter(Boolean);
   if (!media.length) throw new Error('作品未返回可下载的媒体');
-  const stem = (item.title || work.title || item.id).replace(/[\u0000-\u001f<>:"/\\|?*]/g,'_').slice(0,80);
+  const stem = FBIGParser.safeFileStem(item.title || work.title,80) || item.id;
   const date = (work.dateTimeStr || work.ymd || '发布时间未知').replace(/:/g,'-');
   for (const [i,url] of media.entries()) {
     if (row.sent.has(i)) continue;

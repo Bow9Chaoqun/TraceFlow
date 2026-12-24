@@ -18,8 +18,8 @@ function normalizeUrl(raw) {
 async function saveHistory(entry) {
   const data = await chrome.storage.local.get(HISTORY_KEY);
   const list = Array.isArray(data[HISTORY_KEY]) ? data[HISTORY_KEY] : [];
-  const targetCanon = FBIGParser.canonicalizePostUrl(entry.url);
-  const filtered = list.filter((item) => FBIGParser.canonicalizePostUrl(item.url) !== targetCanon);
+  const targetKey = FBIGParser.workKey(entry.url);
+  const filtered = list.filter((item) => FBIGParser.workKey(item.url) !== targetKey);
   filtered.unshift(entry);
   await chrome.storage.local.set({ [HISTORY_KEY]: filtered.slice(0, MAX_HISTORY) });
 }
@@ -46,11 +46,13 @@ async function writeCollected(entry) {
   }
   const list = Array.isArray(data[COLLECTED_KEY]) ? data[COLLECTED_KEY] : [];
   const targetCanon = FBIGParser.canonicalizePostUrl(entry.url);
+  const targetKey = FBIGParser.workKey(entry.url);
   const existingIdx = list.findIndex(
-    (item) => FBIGParser.canonicalizePostUrl(item.url) === targetCanon
+    (item) => FBIGParser.workKey(item.url) === targetKey
   );
   const record = {
-    url: targetCanon || entry.url,
+    // Keep the link that names the author when the same work comes back without it.
+    url: (existingIdx !== -1 && list[existingIdx].url.includes('/@') && !targetCanon.includes('/@') ? list[existingIdx].url : targetCanon) || entry.url,
     platform: entry.platform || 'unknown',
     dateStr: entry.dateStr,
     dateTimeStr: entry.dateTimeStr,
@@ -201,7 +203,11 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
       }
     });
     const resolved = resp.url || url;
-    const samePost = !fallbackDateOnlyResult || FBIGParser.extractTargetId(resolved) === FBIGParser.extractTargetId(fallbackDateOnlyResult.url);
+    const resolvedId = FBIGParser.extractTargetId(resolved);
+    // A login or error page has no work ID, so its dates belong to something else.
+    const samePost = fallbackDateOnlyResult
+      ? resolvedId === FBIGParser.extractTargetId(fallbackDateOnlyResult.url)
+      : Boolean(resolvedId) || !FBIGParser.extractTargetId(url);
     if (samePost) finalUrl = resolved;
     if (resp.ok && samePost) {
       const html = await resp.text();
@@ -419,6 +425,10 @@ async function downloadTikTokAttempt(url, sourceTabId, videoUrl, options) {
       options.signal?.throwIfAborted();
       const [frame] = await chrome.scripting.executeScript({
         target:{tabId:tab.id},injectImmediately:true,func:prepareTikTokFile,args:[id, preferred || null,probeOnly]
+      }).catch(error => {
+        // A navigating or crashed page is temporary: keep waiting, or let the retry reopen it.
+        if (probeOnly) return [];
+        throw downloadFailure('读取播放器脚本失败','media_not_ready',error);
       });
       if (frame?.error) throw new Error(frame.error.message || '读取播放器脚本失败');
       const result = frame?.result;
@@ -511,13 +521,13 @@ async function trackPageDownload(result, message, tabId) {
 
   if (!result?.ok) return result;
   if (!ids.length) return {ok:false, label:'失败'};
-  const started = Date.now();
-  let lastChange = started;
+  let lastChange = Date.now();
   let previousState;
   let previousPercent;
-  while (Date.now() - started < 300000) {
+  // No overall limit: a long download is fine as long as bytes keep arriving.
+  while (true) {
     const items = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
-    if (items.some(item => !item || item.state === 'interrupted')) return {ok:false, label:'失败'};
+    if (items.some(item => !item || item.state === 'interrupted')) return {ok:false, label:'失败', downloads:result.downloads};
     const complete = items.filter(item => item.state === 'complete').length;
     const first = items[0];
     const gallery = ids.length > 1 || Boolean(result.downloads && /\.(?:jpe?g|png|webp|gif|avif|heic|heif)$/i.test(first.filename));
@@ -533,10 +543,10 @@ async function trackPageDownload(result, message, tabId) {
       previousPercent = percent;
     }
     if (complete === ids.length) { await downloadLedger.reconcile(); return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'}; }
-    if (Date.now() - lastChange >= 15000) break;
+    if (Date.now() - lastChange >= 60000) break;
     await delay(600);
   }
-  return {ok:false, label:'进度超时'};
+  return {ok:false, label:'下载较慢，请看浏览器下载列表', downloads:result.downloads};
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -622,14 +632,28 @@ chrome.downloads.onChanged.addListener(async (change) => {
 });
 
 
+const SHORT_LINK_HOSTS = ['v.douyin.com','v.kuaishou.com','xhslink.com','xhslink.cn','vm.tiktok.com','vt.tiktok.com','t.co','fb.watch'];
+// Copied share links carry no work ID until their redirect is followed.
+async function resolveShareLink(raw, platform) {
+  const url = new URL(raw);
+  if (!SHORT_LINK_HOSTS.includes(url.hostname) && !(platform === 'tiktok' && url.pathname.startsWith('/t/')) &&
+      !(platform === 'facebook' && url.pathname.startsWith('/share/'))) return raw;
+  try {
+    const response = await fetch(raw,{credentials:'include',signal:AbortSignal.timeout(6000)});
+    await response.body?.cancel();
+    return FBIGParser.extractTargetId(response.url) && FBIGParser.detectPlatform(response.url) === platform ? response.url : raw;
+  } catch { return raw; }
+}
+
 // Captae's failed extractor menu can explicitly retry through the transplanted browser path.
 export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
-  const url = normalizeUrl(rawUrl);
-  const platform = FBIGParser.detectPlatform(url);
-  if (!platform || !FBIGParser.isVideoOrPostUrl(url)) throw new Error('需要单条公开作品链接');
+  const shared = normalizeUrl(rawUrl);
+  const platform = FBIGParser.detectPlatform(shared);
+  const url = platform ? await resolveShareLink(shared, platform) : shared;
+  if (!platform || !(FBIGParser.extractTargetId(url) || FBIGParser.isVideoOrPostUrl(url))) throw new Error('需要单条公开作品链接');
   let result;
   if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId);
-  else if (platform === 'tiktok') result = await downloadTikTokWork(url, tabId, null, options);
+  else if (platform === 'tiktok' && !new URL(url).pathname.includes('/photo/')) result = await downloadTikTokWork(url, tabId, null, options);
   else {
     const page = tabId == null ? null : await chrome.tabs.sendMessage(tabId, {type:'GET_PROFILE_WORK',url}).catch(() => null);
     const parsed = page?.ok ? page : await lookupUrl(url, true, true);
@@ -638,14 +662,11 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
     const images = Boolean(work.imageUrls?.length);
     const media = images ? work.imageUrls : [work.videoUrl].filter(Boolean);
     if (!media.length) throw new Error('作品未返回可下载媒体');
-    const domains = ['fbcdn.net','fbsbx.com','cdninstagram.com','twimg.com'];
     const files = [];
     for (const [index, raw] of media.entries()) {
-      const asset = new URL(raw);
-      if (asset.protocol !== 'https:' || asset.username || asset.password || asset.port ||
-          !domains.some(domain => asset.hostname === domain || asset.hostname.endsWith('.'+domain))) throw new Error('平台媒体地址不受支持');
+      if (!isTraceCutMediaUrl(raw)) throw new Error('平台媒体地址不受支持');
       const ext = images ? FBIGParser.imageUrlExtension(raw) || 'jpg' : 'mp4';
-      const stem = (work.title || FBIGParser.extractTargetId(url) || '作品').replace(/[\u0000-\u001f<>:"/\\|?*]/g,'_').slice(0,80);
+      const stem = FBIGParser.safeFileStem(work.title,80) || FBIGParser.extractTargetId(url) || '作品';
       const id = await chrome.downloads.download({url:raw,filename:stem+'-'+(index+1)+'.'+ext,conflictAction:'uniquify'});
       files.push({index,id});
     }

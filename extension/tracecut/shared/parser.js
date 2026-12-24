@@ -17,10 +17,8 @@
     }
     const trimmed = raw.trim();
     if (!trimmed) return null;
-    if (/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\//.test(trimmed)) {
-      return `https://${trimmed}`;
-    }
-    return null;
+    const bare = trimmed.match(/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\/\S*/);
+    return bare ? `https://${bare[0]}` : null;
   }
 
   function detectPlatform(url) {
@@ -64,7 +62,7 @@
         host === 'xiaohongshu.com' ||
         host.endsWith('.xiaohongshu.com') ||
         host === 'xhslink.cn' || host === 'xhslink.com' ||
-        host.endsWith('.xhslink.com')
+        host.endsWith('.xhslink.com') || host.endsWith('.xhslink.cn')
       ) {
         return 'xiaohongshu';
       }
@@ -118,7 +116,9 @@
 
       if (u.hostname === 'facebook.com' || u.hostname.endsWith('.facebook.com')) {
         const postId = u.searchParams.get('story_fbid') || u.searchParams.get('fbid') ||
-          u.pathname.match(/\/(?:posts|permalink)\/(pfbid[\da-z]+)/i)?.[1];
+          u.pathname.match(/\/(?:posts|permalink)\/(?:[^/]+\/)?(pfbid[\da-z]+)/i)?.[1] ||
+          // Page links may carry a readable title before the numeric ID.
+          u.pathname.match(/\/(?:videos|posts)\/[^/]+\/(\d{6,})\/?$/)?.[1];
         if (postId && /^(?:\d{6,}|pfbid[\da-z]+)$/i.test(postId)) return postId;
       }
       const fbMatch = u.pathname.match(/\/(?:reel|videos|posts|permalink)\/(\d{6,})/);
@@ -283,6 +283,12 @@
     }
   }
 
+  // TikTok links work with or without the author, so only the ID identifies the work.
+  function workKey(rawUrl) {
+    const id = detectPlatform(rawUrl) === 'tiktok' && extractTargetId(rawUrl);
+    return id ? 'tiktok/' + id : canonicalizePostUrl(rawUrl);
+  }
+
   function pad2(n) {
     return String(n).padStart(2, '0');
   }
@@ -299,7 +305,7 @@
     if (diffDay < 30) return `${diffDay} 天前`;
     const diffMonth = Math.floor(diffDay / 30);
     if (diffMonth < 12) return `${diffMonth} 个月前`;
-    const diffYear = Math.floor(diffDay / 365);
+    const diffYear = Math.max(1, Math.floor(diffDay / 365));
     return `${diffYear} 年前`;
   }
 
@@ -1116,6 +1122,19 @@
       }
     }
 
+    // A post can hold several videos, or videos next to photos: keep all of them in order.
+    if (Array.isArray(directMedia) && directMedia.length > 1 && directMedia.some((m) => m?.video_info)) {
+      const items = directMedia.map((m) => {
+        if (!m?.video_info) return toOriginalTwimgUrl(m?.media_url_https);
+        const mp4s = (m.video_info.variants || [])
+          .filter((v) => v?.content_type === 'video/mp4' && typeof v?.url === 'string')
+          .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0));
+        return unescapeJsonUrl(mp4s[0]?.url);
+      });
+      const urls = [...new Set(items.filter(Boolean))];
+      if (urls.length > 1) return { mediaType: 'images', imageUrls: urls, videoUrl: null };
+    }
+
     // 1. Check for MP4 videos / GIFs (highest bitrate MP4 variant is always watermark-free)
     const bestVideoUrls = [];
     for (const m of mediaList) {
@@ -1527,6 +1546,16 @@
     return found;
   }
 
+  // Chromium rejects the whole download when a name has "~", invisible format
+  // characters, half of an emoji, or a dot or space at either end.
+  function safeFileStem(title, maxLength) {
+    const clean = String(title || '')
+      .replace(/[\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}]/gu, '')
+      .replace(/[<>:"/\\|?*~\p{Cc}]/gu, '_')
+      .replace(/^[\s.]+/, '');
+    return [...clean].slice(0, maxLength).join('').replace(/[\s.]+$/, '');
+  }
+
   function usesLocalMedia(platform) {
     return ['douyin', 'kuaishou', 'xiaohongshu'].includes(platform);
   }
@@ -1555,13 +1584,15 @@
     const url = new URL(raw);
     const format = url.searchParams.get('format');
     const extension = /^(?:jpe?g|png|gif|webp|avif|heic|heif)$/i.test(format) ? format :
-      url.pathname.match(/\.(jpe?g|png|gif|webp|avif|heic|heif)$/i)?.[1];
+      url.pathname.match(/\.(jpe?g|png|gif|webp|avif|heic|heif|mp4)$/i)?.[1];
     return extension?.toLowerCase().replace('jpeg', 'jpg') || '';
   }
 
   globalThis.FBIGParser = {
     mediaFileExtension,
     imageUrlExtension,
+    safeFileStem,
+    formatRelativeTime,
     profileKey,
     usesLocalMedia,
     extractFirstUrl,
@@ -1572,6 +1603,7 @@
     extractXhsObjectIdUnix,
     isVideoOrPostUrl,
     canonicalizePostUrl,
+    workKey,
     formatDateResult,
     parseIsoToUnix,
     extractFromHtml,

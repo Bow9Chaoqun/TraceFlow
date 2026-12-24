@@ -1,5 +1,5 @@
 import { downloadLedger, connectDownloadLibrary } from './lib/download-ledger.js';
-import { createStandaloneDownloads, resolveTikTokWork } from './lib/standalone.js';
+import { createStandaloneDownloads, resolveTikTokWork, mediaFilename } from './lib/standalone.js';
 import { downloadTraceCutWork, waitBrowserFile } from './tracecut/background/service-worker.js';
 import { createBrowserWorkRunner } from './lib/download-recovery.js';
 /* Captae 插件后台：
@@ -748,10 +748,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
     switch (m.t) {
-      case 'download-records': return downloadLedger.reconcile();
+      case 'download-records': return downloadLedger.reconcile({refresh:true});
       case 'browser-blob': {
         if (!sender.tab || !m.url?.startsWith('blob:' + new URL(sender.tab.url).origin + '/')) throw new Error('作品页面已切换');
-        const id = await chrome.downloads.download({url:m.url,filename:fileName(m.name || 'video') + '.mp4',conflictAction:'uniquify'});
+        const id = await chrome.downloads.download({url:m.url,filename:mediaFilename(m.name,'video'),conflictAction:'uniquify'});
         await downloadLedger.remember(id,{url:m.page,title:m.name});
         return {downloadId:id};
       }

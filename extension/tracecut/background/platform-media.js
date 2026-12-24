@@ -162,7 +162,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null) =>
   }
 
   function filename(title, time) {
-    const safe = (title || '作品').trim().split('\n')[0].replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').slice(0,60).trim();
+    const safe = FBIGParser.safeFileStem((title || '').trim().split('\n')[0],60);
     let stamp = '发布时间未知';
     if (Number(time)>0) {
       const date = new Date(Number(time)*(time<1e12 ? 1000 : 1));

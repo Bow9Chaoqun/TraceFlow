@@ -31,7 +31,10 @@
     list.replaceChildren();
     try {
       const state = await bridge({t:'browser-state'});
-      const canonical = FBIGParser.isVideoOrPostUrl(state.page?.url || '') && FBIGParser.detectPlatform(state.page?.url || '');
+      // Feeds and profiles are supported pages, but only a work ID or a share link can be downloaded.
+      const pageUrl = state.page?.url || '';
+      const canonical = FBIGParser.isVideoOrPostUrl(pageUrl) &&
+        (FBIGParser.extractTargetId(pageUrl) || new URL(pageUrl).pathname.startsWith('/share/'));
       const items = canonical ? [{id:'work',name:state.page.title || '当前作品',url:state.page.url}] : state.items || [];
       for (const item of items) {
         const row = document.createElement('li'); row.className = 'log-row';
@@ -66,7 +69,7 @@
         const label = document.createElement('span'); label.className = 'log-meta';
         label.textContent = record.title || record.path?.split(/[\\/]/).pop() || '下载中';
         const detail = document.createElement('small');
-        detail.textContent = record.state === 'interrupted' ? '下载失败' : record.exists === false ? '本地文件已删除' : record.sync === 'imported' ? '已入素材库' : record.sync === 'file' ? '已保存文件' : record.state === 'complete' ? '等待应用入库' : '下载中';
+        detail.textContent = record.state === 'interrupted' ? '下载失败' : record.state === 'erased' ? '浏览器记录已清除' : record.exists === false ? '本地文件已删除' : record.sync === 'removed' ? '已从素材库移除' : record.sync === 'imported' ? '已入素材库' : record.sync === 'file' ? '已保存文件' : record.state === 'complete' ? '等待应用入库' : '下载中';
         detail.title = record.syncError || record.error || '';
         row.append(label,detail); list.append(row);
       }
@@ -165,6 +168,12 @@
     return 'Facebook';
   }
 
+  // Saved records keep the wording from collection time, so recompute it for display.
+  function currentRelative(item) {
+    const date = new Date(String(item.dateTimeStr).replace(' ', 'T'));
+    return Number.isNaN(date.getTime()) ? item.relative : FBIGParser.formatRelativeTime(date);
+  }
+
   function makeCopyButton(label, value, className = 'chip-btn') {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -209,7 +218,7 @@
     const subRow = document.createElement('div');
     subRow.className = 'readout-sub';
     const relSpan = document.createElement('span');
-    relSpan.textContent = `${result.relative}发布`;
+    relSpan.textContent = `${currentRelative(result)}发布`;
     const srcSpan = document.createElement('details');
     srcSpan.className = 'source-hint';
     const summary = document.createElement('summary'); summary.textContent = '时间依据';
@@ -246,7 +255,7 @@
             const outcome = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_LOCAL_WORK', url: shareUrl, published: result.unix });
             dlBtn.textContent = outcome.ok ? defaultTxt : outcome.label;
             dlBtn.title = outcome.ok ? '' : outcome.label;
-          } else if (result.platform === 'tiktok' && !hasImages) {
+          } else if (result.platform === 'tiktok' && !hasImages && !result.url?.includes('/photo/')) {
             const response = await chrome.runtime.sendMessage({type:'DOWNLOAD_TIKTOK_WORK', url:result.url, videoUrl:result.videoUrl, sourceTabId});
             if (!response?.ok) throw new Error(response?.error || '下载失败');
             dlBtn.textContent = defaultTxt;
@@ -375,7 +384,7 @@
 
       const rel = document.createElement('span');
       rel.className = 'log-rel';
-      rel.textContent = item.relative;
+      rel.textContent = currentRelative(item);
 
       top.append(plat, time, rel);
 
@@ -509,7 +518,7 @@
       i.dateTimeStr,
       i.dateStr,
       i.ymd,
-      i.relative,
+      currentRelative(i),
       i.url,
       i.title || '',
       i.source || ''
@@ -519,7 +528,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tracecut-archive-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `tracecut-archive-${new Date().toLocaleDateString('sv-SE')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   });

@@ -46,6 +46,11 @@
     if (area !== 'local') return;
     if (changes[COLLECTED_KEY]) {
       collectedCount = changes[COLLECTED_KEY].newValue?.length || 0;
+      if (!collectedCount) {
+        // After clearing, revisited works can be collected again; the open one stays cleared.
+        recordedUrls.clear();
+        if (lastResult) recordedUrls.add(FBIGParser.canonicalizePostUrl(lastResult.url));
+      }
       if (lastResult) renderBadge(lastResult);
     }
     if (changes[AUTO_COLLECT_KEY]) {
@@ -488,7 +493,10 @@
       } catch {
         // Ignore and check DOM photos below
       }
-      const xPhotos = Array.from(document.querySelectorAll('article img[src*="pbs.twimg.com/media/"]'))
+      // Replies on the same page have their own photos; read only this post.
+      const article = Array.from(document.querySelectorAll('article'))
+        .find((el) => el.querySelector(`a[href*="/status/${targetId}"]`));
+      const xPhotos = Array.from(article?.querySelectorAll('img[src*="pbs.twimg.com/media/"]') || [])
         .map((img) => {
           try {
             const u = new URL(img.src);
@@ -499,7 +507,7 @@
           }
         })
         .filter((v, i, arr) => v && arr.indexOf(v) === i);
-      if (xPhotos.length > 0 && !document.querySelector('article video')) {
+      if (xPhotos.length > 0 && !article.querySelector('video')) {
         return { mediaType: 'images', imageUrls: xPhotos, videoUrl: null };
       }
     }
@@ -618,6 +626,11 @@
     return combined;
   }
 
+  // Without a work ID, the first date in the page is only meaningful on an unresolved share link.
+  function isUnresolvedShare(url) {
+    return FBIGParser.detectPlatform(url) === 'facebook' && /^\/share\//.test(new URL(url).pathname);
+  }
+
   function extractForCurrentUrl() {
     let url = location.href;
     const platform = FBIGParser.detectPlatform(url);
@@ -652,6 +665,8 @@
         url = xCtx.url;
       }
     }
+
+    if (!targetId && !isUnresolvedShare(url)) return null;
 
     // 1. Check real-time ID cache (populated from network-hook & scripts)
     if (targetId && idCache.has(targetId)) {
@@ -823,7 +838,7 @@
           indexPayload(html);
           if (supportsMetaPlayCounts && indexMetaPlayCounts(html, platform, false)) scheduleScan(150);
         }
-        parsed = FBIGParser.extractFromHtml(html, url);
+        if (targetId || isUnresolvedShare(url)) parsed = FBIGParser.extractFromHtml(html, url);
       }
       if (parsed && targetId) idCache.set(targetId, parsed);
       if (parsed && location.href === url) {
@@ -942,11 +957,13 @@
       for (let i = 0; i < total; i++) {
         const imgUrl = media.imageUrls[i];
         const idxStr = String(i + 1).padStart(2, '0');
-        let rawBlob = await fetchMediaBlob(imgUrl);
+        // Let the browser stream X videos instead of holding each whole file in the page.
+        let rawBlob = result.platform === 'x' && FBIGParser.imageUrlExtension(imgUrl) === 'mp4' ? null : await fetchMediaBlob(imgUrl);
         if (rawBlob) {
           rawBlob = await convertWebpBlobToJpeg(rawBlob);
           const ext = FBIGParser.mediaFileExtension(new Uint8Array(await rawBlob.slice(0,64).arrayBuffer()));
-          if (!ext || ext === 'mp4') return {ok:false, label:`第 ${i + 1} 张未返回有效图片`};
+          // Instagram carousels can mix photos and videos.
+          if (!ext || (ext === 'mp4' && result.platform !== 'instagram')) return {ok:false, label:`第 ${i + 1} 张未返回有效图片`};
           const filename = `${plat}-${result.ymd}-${targetId}-${idxStr}.${ext}`;
           if (onProgress) {
             const url = URL.createObjectURL(rawBlob);
@@ -1192,7 +1209,7 @@
     }
 
     const relLabel = document.createElement('span');
-    relLabel.textContent = `${result.relative}发布`;
+    relLabel.textContent = `${FBIGParser.formatRelativeTime(new Date(result.unix * 1000))}发布`;
     metaGroup.appendChild(relLabel);
 
     const sep1 = document.createElement('span');

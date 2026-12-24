@@ -1,13 +1,15 @@
 // Keep filenames inside the OS byte limit, including CJK and emoji captions.
 export function mediaFilename(title, fallback, extension = 'mp4') {
-  const clean = String(title || '').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g,'_').trim().replace(/[. ]+$/,'');
+  // Chromium refuses "~", invisible format characters, half an emoji and leading dots.
+  const clean = String(title || '').replace(/[\p{Cf}\p{Cs}\p{Noncharacter_Code_Point}]/gu,'')
+    .replace(/[<>:"/\\|?*~\p{Cc}]/gu,'_').replace(/^[\s.]+|[\s.]+$/g,'');
   let stem = '', bytes = 0;
   for (const char of clean) {
     const size = new TextEncoder().encode(char).length;
     if (bytes + size > 180) break;
     stem += char; bytes += size;
   }
-  stem = stem.replace(/[. ]+$/,'') || String(fallback);
+  stem = stem.replace(/[\s.]+$/,'') || String(fallback);
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'TikTok_' + stem;
   return stem + '.' + extension;
 }
@@ -53,7 +55,7 @@ export function createStandaloneDownloads({ getTab, getTabInfo, browserDownload,
   }
   async function item(id, tabId) {
     const [state, tab] = await Promise.all([getTab(tabId),getTabInfo(tabId)]);
-    if (state.url && state.url !== tab.url) throw new Error('网页已切换，请刷新媒体列表');
+    if (state.url && state.url.split('#')[0] !== tab.url.split('#')[0]) throw new Error('网页已切换，请刷新媒体列表');
     const media = state.items.find(item => item.id === id);
     if (!media) throw new Error('媒体已失效，请刷新媒体列表');
     checked(media.url);
