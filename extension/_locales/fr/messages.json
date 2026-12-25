@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "Vues : nouvel essai bientôt"
   },
+  "metaEstimated": {
+    "message": "Estimé d’après l’identifiant, à quelques minutes près en général"
+  },
+  "metaEstimatedPaused": {
+    "message": "Estimé d’après l’identifiant, à quelques minutes près en général. Instagram limite les requêtes ; l’heure exacte sera lue après $1"
+  },
   "metaPublished": {
     "message": "Publié le $1"
   },

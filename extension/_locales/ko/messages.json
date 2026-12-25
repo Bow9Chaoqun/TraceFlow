@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "재생수 잠시 후 재시도"
   },
+  "metaEstimated": {
+    "message": "게시물 ID로 추정한 시간(보통 몇 분 차이)"
+  },
+  "metaEstimatedPaused": {
+    "message": "게시물 ID로 추정한 시간(보통 몇 분 차이). Instagram이 읽기를 일시 제한하여 $1 이후 정확한 시간으로 바뀝니다"
+  },
   "metaPublished": {
     "message": "게시일 $1"
   },

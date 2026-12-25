@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "播放量稍后重试"
   },
+  "metaEstimated": {
+    "message": "按作品编号估算，通常只差几分钟"
+  },
+  "metaEstimatedPaused": {
+    "message": "按作品编号估算，通常只差几分钟。Instagram 暂时限制了读取，$1 后自动换成准确时间"
+  },
   "metaPublished": {
     "message": "发布于 $1"
   },

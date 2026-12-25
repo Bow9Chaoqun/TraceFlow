@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "Aufrufe: neuer Versuch folgt"
   },
+  "metaEstimated": {
+    "message": "Aus der Beitrags-ID geschätzt, meist auf wenige Minuten genau"
+  },
+  "metaEstimatedPaused": {
+    "message": "Aus der Beitrags-ID geschätzt, meist auf wenige Minuten genau. Instagram begrenzt gerade Anfragen; die genaue Zeit folgt nach $1"
+  },
   "metaPublished": {
     "message": "Veröffentlicht $1"
   },

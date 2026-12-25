@@ -898,14 +898,22 @@
     else requestInstagramPage(`/${profile}/reels/`, -1);
   }
 
-  // Until the real time has been read, show the day estimated from the ID, marked with "~".
+  // Until the real time has been read, show the one estimated from the ID, marked with "~". It needs no request
+  // and is usually within minutes, but a work uploaded in advance can be published much later.
   // Estimates stay on the card; the collection and the time card use published times only.
   function cardDate(id) {
     const exact = idCache.get(id);
     if (exact) return { ...exact, label: exact.dateTimeStr.slice(0, 16) };
     if (metaPlatform !== 'instagram') return null;
     const estimate = FBIGParser.formatDateResult(FBIGParser.extractInstagramIdUnix(id), '');
-    return estimate && { ...estimate, label: '~' + estimate.dateStr, dateTimeStr: '~' + estimate.dateTimeStr };
+    return estimate && { ...estimate, label: '~' + estimate.dateTimeStr.slice(0, 16), dateTimeStr: '~' + estimate.dateTimeStr, estimated: true };
+  }
+
+  // Why a time is still an estimate. The clock time does not change while waiting, so the label is not redrawn.
+  function estimateNote() {
+    if (!instagramPaused()) return message('metaEstimated', undefined, '按作品编号估算，通常只差几分钟');
+    const until = new Date(instagramPausedUntil).toTimeString().slice(0, 5);
+    return message('metaEstimatedPaused', until, `按作品编号估算，通常只差几分钟。Instagram 暂时限制了读取，${until} 后自动换成准确时间`);
   }
 
   // Labels leave out the current year; the full time is in their tooltip.
@@ -946,6 +954,7 @@
       background: rgba(15, 18, 24, .78);
     }
     .traceflow-work-meta svg { flex: none; }
+    a > .traceflow-work-meta > time { pointer-events: auto; }
     .traceflow-work-meta > * {
       display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
@@ -1481,14 +1490,14 @@
         const authorKey = author && (author.handle || author.name);
         // A photo's cover has no plays to show, so it gets its likes and comments instead.
         const photo = !inPost && !label && instagramPhotos.has(id) && !instagramVideoAuthors.has(id) ? workStatsById.get(id) : null;
-        const fingerprint = JSON.stringify([published?.dateTimeStr ?? null, label, photo?.likes, photo?.comments, missing, later, inPost, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
+        const fingerprint = JSON.stringify([published?.dateTimeStr ?? null, published?.estimated && estimateNote(), label, photo?.likes, photo?.comments, missing, later, inPost, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
         if (badge.dataset.metadata !== fingerprint) {
           const rows = [];
           if (published) {
             const time = document.createElement('time');
             const short = withoutThisYear(published.label);
             time.dateTime = published.iso;
-            time.title = published.dateTimeStr;
+            time.title = published.estimated ? `${published.dateTimeStr}\n${estimateNote()}` : published.dateTimeStr;
             time.textContent = inPost ? chrome.i18n?.getMessage('metaPublished', [short]) || `发布于 ${short}` : short;
             rows.push(time);
           }

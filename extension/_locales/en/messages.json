@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "Plays: retrying soon"
   },
+  "metaEstimated": {
+    "message": "Estimated from the post ID, usually within minutes"
+  },
+  "metaEstimatedPaused": {
+    "message": "Estimated from the post ID, usually within minutes. Instagram is limiting requests; the exact time will be read after $1"
+  },
   "metaPublished": {
     "message": "Published $1"
   },

@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "Vistas: se reintentará"
   },
+  "metaEstimated": {
+    "message": "Estimado a partir del ID, normalmente con minutos de diferencia"
+  },
+  "metaEstimatedPaused": {
+    "message": "Estimado a partir del ID, normalmente con minutos de diferencia. Instagram limita las solicitudes; la hora exacta se leerá después de las $1"
+  },
   "metaPublished": {
     "message": "Publicado $1"
   },

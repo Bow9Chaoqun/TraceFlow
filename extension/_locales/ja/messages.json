@@ -59,6 +59,12 @@
   "metaViewsLater": {
     "message": "再生数は後で再取得"
   },
+  "metaEstimated": {
+    "message": "投稿IDからの推定（通常は数分の差）"
+  },
+  "metaEstimatedPaused": {
+    "message": "投稿IDからの推定（通常は数分の差）。Instagramが読み取りを一時制限中のため、$1以降に正確な時刻へ更新します"
+  },
   "metaPublished": {
     "message": "公開日 $1"
   },
