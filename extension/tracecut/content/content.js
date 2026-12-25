@@ -707,6 +707,43 @@
     return text;
   }
   const instagramListed = new Set();
+  // An author's grid has no times. The author's list has them for many works in one answer, so on a profile the list
+  // is read further down as the visitor scrolls, instead of asking for every work by itself.
+  // author -> { next: where the list goes on, null at its end; oldest: the last work it has reached; pages }
+  const instagramFeeds = new Map();
+  const INSTAGRAM_FEED_PAGES = 15;
+  const instagramNumber = (id) => { try { return BigInt(FBIGParser.instagramMediaId(id)); } catch { return null; } };
+  function followInstagramFeed(author, text) {
+    const feed = instagramFeeds.get(author) || { next: '', oldest: null, pages: 0 };
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* Not a list: the works are asked for one by one. */ }
+    feed.pages += 1;
+    feed.next = data?.more_available && data.next_max_id && feed.pages < INSTAGRAM_FEED_PAGES ? String(data.next_max_id) : null;
+    const dates = {};
+    for (const item of Array.isArray(data?.items) ? data.items : []) {
+      const number = item?.code && instagramNumber(item.code);
+      if (!number) continue;
+      if (idCache.has(item.code)) dates[item.code] = idCache.get(item.code).unix;
+      // Pinned works come first whatever their age.
+      if (!item.timeline_pinned_user_ids?.length && (feed.oldest === null || number < feed.oldest)) feed.oldest = number;
+    }
+    instagramFeeds.set(author, feed);
+    if (Object.keys(dates).length) rememberInstagramDates(dates);
+  }
+  // The address of the part of the list that should have this work, or '' when the list will not have it.
+  function instagramFeedFor(author, id) {
+    if (!instagramViewer || !author) return '';
+    const feed = instagramFeeds.get(author) || { next: '', oldest: null };
+    const number = instagramNumber(id);
+    if (feed.next === null || !number || feed.oldest !== null && number >= feed.oldest) return '';
+    return `/${author}/feed/${feed.next}`;
+  }
+  async function readInstagramFeed(author, from) {
+    const text = await readInstagramData('list', `/api/v1/feed/user/${author}/username/?count=33${from ? `&max_id=${encodeURIComponent(from)}` : ''}`);
+    if (text === null) return false;
+    followInstagramFeed(author, text);
+    return true;
+  }
   async function readInstagramAuthor(path) {
     const author = /^\/([\w.]+)\/reels\/$/.exec(path)?.[1].toLowerCase();
     const claim = (source) => {
@@ -726,6 +763,7 @@
         const number = instagramUsers.get(author);
         if (text === '' && number) text = seen(await readInstagramData('feed', `/api/v1/feed/user/${number}/?count=12`));
         claim(text);
+        if (text && !instagramFeeds.has(author)) followInstagramFeed(author, text);
         // A work that is not among them need not wait for the followers.
         instagramListed.add(author);
         scheduleMetaCards();
@@ -787,7 +825,8 @@
       const needed = work ? instagramLacks(work) : instagramHtmlPages++ < 150;
       let read = true;
       // Pages embed their data only when HTML is asked for.
-      if (needed) read = await (work ? readInstagramWork(work) : readInstagramAuthor(path)).catch(() => false);
+      const list = /^\/([\w.]+)\/feed\/(.*)$/.exec(path);
+      if (needed) read = await (work ? readInstagramWork(work) : list ? readInstagramFeed(list[1], list[2]) : readInstagramAuthor(path)).catch(() => false);
       const tries = (instagramRetries.get(path)?.tries || 0) + 1;
       if (read || tries > 4) {
         instagramPages.set(path, 'done');
@@ -843,10 +882,11 @@
       scheduleMetaCards();
     } catch { /* The times are read again from the pages. */ }
   })();
-  async function rememberInstagramDate(id) {
+  const rememberInstagramDate = (id) => rememberInstagramDates({ [id]: idCache.get(id).unix });
+  async function rememberInstagramDates(dates) {
     try {
       const saved = (await chrome.storage.local.get(INSTAGRAM_DATES_KEY))[INSTAGRAM_DATES_KEY] || {};
-      const entries = Object.entries({ ...saved, [id]: idCache.get(id).unix }).slice(-1000);
+      const entries = Object.entries({ ...saved, ...dates }).slice(-3000);
       await chrome.storage.local.set({ [INSTAGRAM_DATES_KEY]: Object.fromEntries(entries) });
     } catch { /* Only costs one more read next time. */ }
   }
@@ -927,6 +967,7 @@
     .is-post.on-dark > .traceflow-rate { color: #ff9a4d; }
     .is-post > .traceflow-rate { pointer-events: auto; cursor: help; }
     .is-post b { font-weight: 700; }
+    .traceflow-work-meta.is-post.in-dialog { flex: none; box-sizing: border-box; padding: 8px 16px; }
     .post-author .more { display: flex; align-items: center; gap: 10px; margin-top: 4px; min-width: 0; }
     .post-author .more > a { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 45%; color: #1d9bf0; text-decoration: none; }
     .post-author .more > a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1266,6 +1307,27 @@
     schedulePlatformCards();
   }
 
+  // A post opened over the page is one wide box with the picture beside the text. The label belongs in the text
+  // column under the author's name; at the top of the box it would lie on the dimmed page.
+  function placeMetaBadge(card, badge) {
+    const dialog = metaPlatform === 'instagram' && card.tagName !== 'A' && card.closest('[role="dialog"]');
+    const picture = dialog && [...card.querySelectorAll('video, img')].find((node) => node.getBoundingClientRect().width >= 200);
+    let header = null;
+    if (picture) {
+      for (const link of card.querySelectorAll('a[href^="/"]')) {
+        if (link.contains(picture) || badge.contains(link) || !FBIGParser.profileKey(link.href)) continue;
+        header = link;
+        while (header.parentElement !== card && !header.parentElement.contains(picture) &&
+          !header.parentElement.contains(badge) && header.parentElement.getBoundingClientRect().height < 120) header = header.parentElement;
+        break;
+      }
+    }
+    badge.classList.toggle('in-dialog', Boolean(dialog));
+    if (header && header.parentElement !== card) {
+      if (header.nextElementSibling !== badge) header.after(badge);
+    } else if (badge.parentElement !== card) card.prepend(badge);
+  }
+
   function scheduleMetaCards() {
     if (metaCardFrame !== null) return;
     metaCardFrame = requestAnimationFrame(() => {
@@ -1345,7 +1407,9 @@
           }
           const lister = posted || FBIGParser.profileKey(location.href)?.split('/')[1];
           const listed = instagramViewer && lister && instagramPages.get(`/${lister}/reels/`) === 'waiting' && !instagramListed.has(lister);
-          if (instagramLacks(id) && !listed) ask(`/p/${id}/`);
+          // Only the works and reels tabs list the author's own works; saved and tagged ones are other people's.
+          const own = card.tagName === 'A' && lister && /^\/[\w.]+\/(?:reels\/)?$/.test(location.pathname);
+          if (instagramLacks(id) && !listed) ask(own && instagramFeedFor(lister, id) || `/p/${id}/`);
           const author = instagramVideoAuthors.get(id);
           if (author && !metaPlayCounts.has(id) && instagramPages.get(`/p/${id}/`) === 'done') ask(`/${author}/reels/`);
         }
@@ -1393,11 +1457,9 @@
           }
           badge = document.createElement('span');
           badge.className = 'traceflow-work-meta';
-          card.prepend(badge);
           metaCardBadges.set(card, badge);
-        } else if (badge.parentElement !== card) {
-          card.prepend(badge);
         }
+        placeMetaBadge(card, badge);
         const coverWidth = instagramCoverWidths.get(card);
         if (coverWidth) {
           card.removeAttribute('data-traceflow-meta-anchor');
