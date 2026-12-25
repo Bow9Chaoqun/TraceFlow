@@ -487,7 +487,10 @@
       text(node.legacy?.full_text)?.replace(/\s*https:\/\/t\.co\/\w+$/, '') || text(node.caption?.text) || text(node.caption);
     const cover = image(node.video?.cover) || image(node.video?.cover?.url_list) || image(node.video?.coverUrlList) || image(node.coverUrl) ||
       image(picture?.urlDefault) || image(picture?.url_default) || image(media?.media_url_https) || image(node.display_uri) || image(node.image_versions2?.candidates?.[0]?.url);
-    return { ...(title ? { title } : {}), ...(cover ? { cover } : {}) };
+    // The whole text with its line breaks, for copying; only when the short title leaves something out.
+    const whole = [card.title || card.displayTitle || card.display_title, node.desc || card.desc || node.legacy?.full_text?.replace(/\s*https:\/\/t\.co\/\w+$/, '') || node.caption?.text || node.caption]
+      .filter((value, index, all) => typeof value === 'string' && value.trim() && all.indexOf(value) === index).join('\n').trim();
+    return { ...(title ? { title } : {}), ...(title && whole && whole !== title ? { caption: whole } : {}), ...(cover ? { cover } : {}) };
   }
 
   // Public profile details that arrive together with the works. Yields [author key, details, work ID or null].
@@ -1851,7 +1854,63 @@
     return extension?.toLowerCase().replace('jpeg', 'jpg') || '';
   }
 
+  // One name for one work, whatever its link looks like; '' when it cannot be told, which never equals anything.
+  function workName(url, id) {
+    const platform = url && detectPlatform(url);
+    const work = platform && (id || extractTargetId(url));
+    return work ? `${platform}/${work}` : '';
+  }
+  // Older records of Instagram, Facebook and X hold the address of the file; the work is in the file's name then.
+  function recordWork(record) {
+    const named = workName(record.url);
+    if (named) return named;
+    const file = /^(ig|fb|x|tk)-\d{8}-([\w-]+?)(?:-\d{2})?(?: ?\(\d+\))?\.\w+$/.exec(record.path?.split(/[\\/]/).pop() || '');
+    return file ? `${{ ig: 'instagram', fb: 'facebook', x: 'x', tk: 'tiktok' }[file[1]]}/${file[2]}` : '';
+  }
+  // A record without an end is not trusted for long: the download was dropped without a word.
+  const isRunning = (record) => record.state === 'in_progress' || !record.state && Date.now() - record.at < 600000;
+  const isUnknown = (record) => !record.state && !isRunning(record);
+  // The works that have been downloaded in full; one of several files is done when every file is.
+  function doneWorks(records) {
+    const works = new Set();
+    const parts = new Map();
+    for (const record of records) {
+      if (record.state !== 'complete' || record.partial) continue;
+      const name = recordWork(record);
+      if (!name) continue;
+      if (!(record.of > 1)) { works.add(name); continue; }
+      const saved = parts.get(name) || new Set();
+      parts.set(name, saved.add(record.part));
+      if (saved.size >= record.of) works.add(name);
+    }
+    return works;
+  }
+  // The title kept with a work, or '' when it is nothing but the site's name.
+  function meaningfulTitle(raw) {
+    const title = String(raw || '').replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[-|–_•·/]\s*(?:抖音|快手|小红书(?:.*)?|TikTok|Instagram(?: .*)?|Facebook|X)\s*$/i, '').replace(/\s+/g, ' ').trim();
+    return /^(?:抖音|快手|小红书|TikTok|Instagram|Facebook|X|https?:.*)$/i.test(title) ? '' : title;
+  }
+
+  // One way to write a count everywhere: in full with separators below ten thousand, shortened above, never with
+  // a fraction of a play. The exact number belongs in a tooltip.
+  const countFormats = new Map();
+  function formatCount(value, language = 'zh-CN') {
+    if (!Number.isFinite(value)) return '—';
+    const whole = Math.round(value);
+    const short = Math.abs(whole) >= 10000;
+    const key = language + short;
+    if (!countFormats.has(key)) countFormats.set(key, new Intl.NumberFormat(language, short ? { notation: 'compact', maximumFractionDigits: 1 } : {}));
+    return countFormats.get(key).format(whole);
+  }
+
   globalThis.FBIGParser = {
+    formatCount,
+    workName,
+    recordWork,
+    isRunning,
+    isUnknown,
+    doneWorks,
+    meaningfulTitle,
     mediaFileExtension,
     imageUrlExtension,
     safeFileStem,

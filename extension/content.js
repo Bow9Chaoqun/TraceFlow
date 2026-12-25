@@ -8,6 +8,7 @@
   window.__captae = true;
   const { icon, logo, ring, setRing, doneMark, h, mb, mbOf, speedOf, clock, host } = await import(chrome.runtime.getURL('lib/kit.js'));
   const { tr, tAny, N_, setLang, lang } = await import(chrome.runtime.getURL('lib/i18n.js'));
+  const { localize, ago } = await import(chrome.runtime.getURL('lib/tracecut-text.js'));
   const { langBase, langCode } = await import(chrome.runtime.getURL('lib/subs.js'));
 
   /* ---------------- 外壳 ---------------- */
@@ -72,6 +73,9 @@
   try { S = { ...S, ...(await send({ t: 'get-settings' })) }; } catch { /* 用默认值 */ }
   // 界面语言由后台定（Captae 里选的，或者浏览器的界面语言）；换了语言以后新出来的按钮、卡片用新的
   await setLang(S.lang || 'zh-CN').catch(() => {});
+  // 右下角面板和作品标签（tracecut/content/content.js）用同一份词表、跟着换语言
+  globalThis.traceflowText = { tr, localize, ago, lang };
+  globalThis.traceflowTextChanged?.();
   hostEl.setAttribute('lang', lang());
 
   /* 站点模块（lib/sites/）：网页上的视频属于哪条帖子。有模块的网站，视频一律按模块认出来的帖子交给 Captae，
@@ -89,7 +93,8 @@
 
   chrome.runtime.onMessage.addListener((m, _sender, reply) => {
     if (m.t === 'collect') { reply(domMedia()); return; }
-    if (m.t === 'settings') { S = { ...S, ...m.s }; if (S.lang && S.lang !== lang()) setLang(S.lang).then(() => hostEl.setAttribute('lang', lang()), () => {}); scan(); }
+    if (m.type === 'DOWNLOAD_PROGRESS') { transfers.get(m.progressId)?.(m.percent); return; }
+    if (m.t === 'settings') { S = { ...S, ...m.s }; if (S.lang && S.lang !== lang()) setLang(S.lang).then(() => { hostEl.setAttribute('lang', lang()); globalThis.traceflowTextChanged?.(); }, () => {}); scan(); }
     if (m.t === 'share-item') shareAI({ itemId: m.itemId, name: m.name, img: m.img, dur: m.dur });
     // 右键菜单只知道地址：先用地址占位，Captae 读到标题后换上（guess）
     if (m.t === 'ctx-download') startDownload({ url: m.url }, { q: 'best' }, { name: shortUrl(m.url), img: m.img || '', guess: true });
@@ -150,7 +155,18 @@
       stack[i].style.setProperty('--y', `${-y}px`);
       y += stack[i].offsetHeight + GAP;
     }
+    dodgePanel();
   }
+  // 右下角的作品面板（tracecut/content/content.js）在上面：挡住进度卡片时，卡片挪到面板左边；窗口太窄放不下就留在原处
+  function dodgePanel() {
+    const r = stack.length && document.getElementById('traceflow-date-badge')?.getBoundingClientRect();
+    const wide = document.documentElement.clientWidth || innerWidth;
+    const tall = stack.reduce((sum, el) => sum + el.offsetHeight + 12, 0);
+    const hides = r && r.width && r.right > wide - 372 && r.bottom > innerHeight - 20 - tall;
+    const right = hides && r.left - 12 - 352 >= 8 ? `${Math.round(wide - r.left + 12)}px` : '';
+    if (dockEl.style.right !== right) dockEl.style.right = right;
+  }
+  globalThis.traceflowPanelMoved = () => { dodgePanel(); scanSoon(); };
   const ro = new ResizeObserver(() => layout());
   /** 放进卡片栈。swapFor：收起 / 展开时换掉原来那一张，位置不变 */
   function dockIn(el, swapFor) {
@@ -306,7 +322,7 @@
   }
 
   /** 没装、没开、连不上 Captae，或者桌面端报的失败：都在右下角说清楚，能接着做的给按钮 */
-  function problem(e, retry) {
+  function problem(e, retry, info = {}) {
     const code = e && (e.code || e.message) || '';
     if (/HOST_MISSING/.test(code)) return needInstall(retry);
     if (/HOST_BROKEN/.test(code)) return hostBroken(e.reason, retry);
@@ -314,11 +330,23 @@
     if (/TIMEOUT/.test(code)) return slowApp(retry);
     if (/APP_NOT_RUNNING|HOST_GONE/.test(code)) return needOpen(retry);
     if (/GONE/.test(code)) return null;
-    if (e && e.fail) return failCard(e.fail, { retry });
+    if (e && e.fail) return failCard(e.fail, { retry, name: info.name, img: info.img });
     const el = card();
-    el.append(topBar(tr('没办成'), { mark: icon('alert', 18), tone: 'err', onX: () => dockOut(el) }).el, note('err', 'alert', (e && e.message) || tr('出了点问题')));
+    // 浏览器下载的失败：分得清原因的（要登录、网站限流……）用同一套标题；限流时不给「再试一次」
+    const known = FAIL[code] ? failOf({ code }) : null;
+    const tone = known ? known.tone : 'err', ico = known ? known.ico : 'alert';
+    const said = localize((e && e.message) || '');
+    const text = !said || /^(失败|下载失败)$/.test(e.message) ? tr('下载没有完成，请重试。') : said;
+    const limited = code === 'rate_limited';
+    const hint = limited ? tr('过几分钟再下载，不要连着点。') : needsLogin({ code }) ? hintOf({ code }) : '';
+    el.append(...[topBar(known ? known.t : info.name != null ? tr('没下载成功') : tr('没办成'), { mark: icon(ico, 18), tone, onX: () => dockOut(el) }).el,
+      info.name ? mediaRow(info.name, host(location.href), info.img, 'video').el : null,
+      note(tone, ico, text, hint ? h('small', { text: hint }) : null)].filter(Boolean));
+    const again = retry && !limited ? btn(tr('再试一次'), () => { dockOut(el); retry(); }, { primary: true }) : null;
+    if (again) el.append(h('div', { class: 'cx-foot' }, btn(tr('好的'), () => dockOut(el)), again));
     dockIn(el);
-    autoClose(el, 6000);
+    focusIfKey(again);
+    if (!again) autoClose(el, limited ? 12000 : 6000);
     return el;
   }
 
@@ -428,11 +456,6 @@
   async function startBrowserDownload(v, m, force = false) {
     if (browserDownloads.has(v)) return;
     browserDownloads.add(v);
-    const ac = new AbortController();
-    const el = card();
-    let cancelled = false;
-    const stop = () => { cancelled = true; ac.abort(); dockOut(el); };
-    const status = h('span', { text: tr('正在下载') });
     try {
       const desktop = await send({ t: 'state' }).then(state => state.conn === 'ok').catch(() => false);
       if (desktop && !force) {
@@ -443,24 +466,68 @@
       if (!own || own.key !== m.browser.key) throw new Error(tr('没认出这个视频属于哪条帖子'));
       const urls = pageMediaUrls(v, own);
       if (!urls.length) throw new Error(tr('没找到视频'));
-      el.append(
-        topBar(tr('正在下载'), { mark: icon('download', 18), onX: stop, xLabel: tr('取消') }).el,
-        mediaRow(m.name, m.dur, m.img, 'video').el,
-        h('div', { class: 'cx-wait' }, spinner(), status));
-      el._busy = true;
-      dockIn(el);
+      await browserWork(m, () => startBrowserDownload(v, m, true));
+    } catch (e) {
+      problem(e, () => startBrowserDownload(v, m, true), m);
+    } finally { browserDownloads.delete(v); }
+  }
+
+  /** 由浏览器下载一条作品（不经过桌面应用）：一张卡片，进度是浏览器报的真实进度。× 只关卡片，下载照常进行；没下成还是会告诉用户 */
+  const transfers = new Map(); // 进度编号 → 收到百分比时做什么（后台的 DOWNLOAD_PROGRESS）
+  async function browserWork(info, retry) {
+    const id = crypto.randomUUID();
+    const el = card();
+    let closed = false;
+    const close = () => { closed = true; dockOut(el); };
+    const row = mediaRow(info.name, info.dur, info.img, 'video');
+    const bar = h('div', { class: 'cx-bar', attrs: { role: 'progressbar', 'aria-label': tr('下载进度'), 'aria-valuemin': 0, 'aria-valuemax': 100 }, data: { busy: '' } }, h('i'));
+    el.append(topBar(tr('正在下载'), { mark: icon('download', 18), onX: close, xLabel: tr('关闭卡片（下载照常进行）') }).el, row.el, h('div', { class: 'cx-prog' }, bar));
+    el._busy = true;
+    transfers.set(id, percent => {
+      // 0 也可能是网站没说文件多大：没有真实数字时只显示在进行
+      if (!(percent > 0)) return;
+      delete bar.dataset.busy;
+      bar.setAttribute('aria-valuenow', percent);
+      bar.firstChild.style.clipPath = `inset(0 ${100 - percent}% 0 0 round 99px)`;
+      row.m.textContent = [info.dur, percent + '%'].filter(Boolean).join(' · ');
+    });
+    dockIn(el);
+    try {
       // All entry points share the durable browser receipt and library synchronisation.
-      await send({ t: 'tracecut-download', url: m.url });
-      if (cancelled) return;
+      const done = await send({ t: 'tracecut-download', url: info.url, progressId: id });
+      if (closed) return;
       el._busy = false;
+      const files = [...(done.downloads || []).map(f => f.id), done.downloadId].filter(Number.isInteger);
       el.replaceChildren(
         topBar(tr('下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
-        mediaRow(m.name, m.dur, m.img, 'video').el);
+        mediaRow(info.name, [info.dur, files.length > 1 ? tr('已保存 {n} 张', { n: files.length }) : ''].filter(Boolean).join(' · '), info.img, 'video').el,
+        ...(files.length ? [h('div', { class: 'cx-foot' }, btn(tr('在文件夹中显示'), () => showFile(files[0])))] : []));
       autoClose(el, 8000);
     } catch (e) {
       dockOut(el);
-      if (!cancelled) problem(e, () => startBrowserDownload(v, m, true));
-    } finally { browserDownloads.delete(v); }
+      problem(e, retry, info);
+    } finally { transfers.delete(id); }
+  }
+  const showFile = id => send({ t: 'download-show', id }).catch(e => noteCard(tr('没有打开'), e.message, { tone: 'warn', ico: 'alert', ms: 5000 }));
+
+  /* 浏览器下载过的作品：插件自己的下载记录（chrome.storage.local），只在本机读。作品编号 → 还在的那个文件的下载编号，文件不在了是 null */
+  let mine = new Map();
+  function readMine(records) {
+    if (typeof FBIGParser === 'undefined') return;
+    const list = Object.values(records || {});
+    const next = new Map([...FBIGParser.doneWorks(list)].map(work => [work, null]));
+    for (const r of list.sort((a, b) => a.at - b.at)) {
+      const work = FBIGParser.recordWork(r);
+      if (next.has(work) && r.state === 'complete' && r.exists !== false) next.set(work, r.id);
+    }
+    mine = next;
+    for (const o of [...overlays.values(), ...natives.values()]) { setMine(o); gotPaint(o); }
+    schedule();
+  }
+  function setMine(o) {
+    const own = mine.size && o.v ? ownerOf(o.v) : null;
+    const work = own ? FBIGParser.workName(own.url) : '';
+    o.mine = work && mine.has(work) ? { id: mine.get(work) } : null;
   }
 
   /** target：{itemId}（插件嗅探到的条目）或 {url}；ch：清晰度选择；info：卡片上显示的名字、封面、清晰度和大小 */
@@ -997,7 +1064,10 @@
       return;
     }
     name = name || pageTitle();
-    const el = card();
+    // 不用玻璃：底下可能是深色网页、也可能是视频画面，步骤的小字在玻璃上看不清。深浅跟着右下角的面板（tracecut/content/content.js）
+    const el = card('cx-solid');
+    const shade = () => el.classList.toggle('dark', Boolean(globalThis.traceflowDark ? globalThis.traceflowDark() : matchMedia('(prefers-color-scheme: dark)').matches));
+    shade();
     const run = { el, task: null, over: false, timer: 0 };
     aiRun = run;
     const cancel = () => {
@@ -1059,11 +1129,24 @@
       return problem(e, () => shareAI({ itemId, url, item, name, img, dur }));
     }
     if (run.over) { send({ t: 'task-cancel', id: run.task }).catch(() => {}); return; }
+    // 卡片被网页拿掉也算结束，不然下一次「发给 AI」会一直以为上一个还在跑
+    const stopped = () => {
+      if (run.over) return true;
+      if (el.isConnected) return false;
+      run.over = true;
+      clearInterval(run.timer);
+      send({ t: 'task-cancel', id: run.task }).catch(() => {});
+      return true;
+    };
+    let asking = false; // 上一次还没回话就不再问，免得迟到的回复让进度倒退
     run.timer = setInterval(async () => {
-      if (run.over || !el.isConnected) return clearInterval(run.timer);
+      if (stopped()) return;
+      shade();
+      if (asking) return;
+      asking = true;
       let s;
-      try { s = await send({ t: 'task', id: run.task }); } catch { return; }
-      if (run.over) return;
+      try { s = await send({ t: 'task', id: run.task }); } catch { return; } finally { asking = false; }
+      if (stopped()) return;
       if (s.st === 'run') return paint(s.pct || 0);
       clearInterval(run.timer);
       run.over = true;
@@ -1165,7 +1248,7 @@
       place();
       o.box.toggleAttribute('data-show', true);
       checkGot(o);
-      if (!S.intro) showIntro(o);
+      if (!S.intro && !o.box.hidden) showIntro(o);
     } else if (!on && o.box.hasAttribute('data-show')) {
       o.box.removeAttribute('data-show');
     }
@@ -1209,7 +1292,7 @@
       const browserUrls = pageMediaUrls(v, own);
       if (browserUrls.length) return {
         kind: 'file', own, browser: { key: own.key, urls: browserUrls, duration: v.duration },
-        url: own.url, name: pageTitle(), img: v.poster || pageImg(), dur,
+        url: own.url, name: globalThis.traceflowWorkName?.(postKey(own)) || pageTitle(), img: v.poster || pageImg(), dur,
         ext: 'mp4', alts: [], size: 0, height: shortEdge(v),
       };
       // 就是这个标签页的帖子（帖子页的主帖、看视频页）：用后台记着的那一条（面板那一行跟着显示进度，读过的清晰度也不用再读）
@@ -1256,6 +1339,7 @@
     if (o.key === key) return;
     o.key = key;
     o.got = null;
+    setMine(o);
     gotPaint(o);
     let m;
     try { m = await mediaOf(o.v); } catch { return; }
@@ -1272,7 +1356,7 @@
   /** 把网页上的这个视频发给 AI：先认出是哪条帖子、交出去之前比一次（对不上不发，见 verify）。
    *  多视频的帖子读回来是列表：认出是其中哪一个就只发它（playlist_item），认不出不发。原来比过以后还是交整条帖子，
    *  Captae 里的下载任务停在「选条目」，发给 AI 一定失败，还留下一条任务。probe：菜单里已经读过的，不再读 */
-  async function aiFor(v, probe) {
+  async function aiFor(v, probe, name) {
     const m = await mediaOf(v);
     if (m.kind === 'unknown') return noteCard(tr('没认出这个视频属于哪条帖子'), tr('打开这条帖子，在帖子页上再发给 AI。'), { tone: 'warn', ico: 'alert', ms: 4200 });
     // 认出了帖子就先读一次（读过的不再读）：网页上读不出编号时也要知道是不是多视频的帖子。不读就交出去的话，
@@ -1281,8 +1365,49 @@
     const check = have ? Promise.resolve(aiPick(m, have))
       : m.own ? send(m.item ? { t: 'probe', itemId: m.item.id } : { t: 'probe', url: m.url }).then(p => aiPick(m, p), () => ({ ok: true }))
       : null;
-    shareAI({ ...(m.item ? { itemId: m.item.id } : { url: m.url }), name: m.name, img: m.img, dur: m.dur, check });
+    shareAI({ ...(m.item ? { itemId: m.item.id } : { url: m.url }), name: name || m.name, img: m.img, dur: m.dur, check });
   }
+  // 右下角面板里的「发给 AI」：只发点开的那个作品（id）自己的视频，几个时发露在窗口里最大的；后面信息流里别的视频不算
+  // 面板按作品编号认：X 的 key 是视频文件的编号，帖子的编号在 post 里
+  const postKey = own => own ? own.post || own.key : '';
+  globalThis.traceflowWorkVideo = id => {
+    const seen = v => {
+      const r = v.getBoundingClientRect();
+      return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    };
+    // 没有站点模块的网站（快手）认不出视频是哪条的：用露在窗口里最大的那个
+    const own = v => { const o = ownerOf(v); return o === undefined || postKey(o) === id; };
+    return [...document.querySelectorAll('video')].filter(v => seen(v) > 0 && own(v)).sort((a, b) => seen(b) - seen(a))[0];
+  };
+  /* 右下角面板里「下载」旁边的箭头：同一个下载菜单（清晰度、声音、封面、字幕、小红书的单张图），从面板的按钮上开，只管面板上那个作品 */
+  function panelTarget(id) {
+    const v = globalThis.traceflowWorkVideo(id);
+    if (v) return { v };
+    // 图片帖（小红书图文、X 的图片帖）：和原来操作栏里的按钮同一个菜单
+    if (!site || !site.note || !site.slots) return null;
+    let s = null;
+    try { s = site.slots(document).find(x => x.image && x.box && site.note(x.box)?.key === id); } catch { /* 网页正在换内容 */ }
+    return s ? { v: null, image: true, noteBox: s.box } : null;
+  }
+  globalThis.traceflowHasOptions = id => { const t = panelTarget(id); return t ? t.image ? 'images' : 'video' : ''; };
+  globalThis.traceflowOpenOptions = (id, button, viaKey) => {
+    if (menu && menu.open && menu.o.panel === id) return closeMenu(true);
+    const t = panelTarget(id);
+    if (!t) return;
+    // 面板一有新数字就重画，按钮是新的：每次都现找
+    const none = document.createElement('button');
+    const at = () => button() || none;
+    const o = { ...t, panel: id, got: null, mine: null, key: '', align: 'right', get box() { return at(); }, get dl() { return at(); }, get host() { return at().getRootNode().host; } };
+    openMenu(o, viaKey);
+    // 面板在最上面一层：菜单开着的时候和它同层，排在它后面，盖得住它
+    hostEl.style.zIndex = '2147483647';
+    checkGot(o);
+  };
+  globalThis.traceflowSendToAI = (id, name) => {
+    const v = globalThis.traceflowWorkVideo(id);
+    if (v) return aiFor(v, null, name);
+    else noteCard(tr('没认出这个视频属于哪条帖子'), tr('打开这条帖子，在帖子页上再发给 AI。'), { tone: 'warn', ico: 'alert', ms: 4200 });
+  };
   /** 读回来的信息 → 发不发、发哪一个：{ok, item?, url?, why?: 'mismatch' | 'multi', n?}。
    *  没有站点模块、读不出编号的多视频帖子这里拦不住，Captae 那边读回列表时会取消、说明（share.rs） */
   function aiPick(m, p) {
@@ -1335,7 +1460,8 @@
       const fmt = (m.ext || 'mp4').toUpperCase();
       if (m.alts.length > 1) m.alts.forEach((a, k) => out.push({ ch: { uri: a.uri, label: a.label }, label: a.label, fmt, size: mb(a.size), rec: k === 0 }));
       else out.push({ ch: { q: 'best' }, label: m.height ? `${m.height}p` : tr('原画质'), fmt, size: mb(m.size), rec: true });
-      out.push({ ch: { q: 'audio' }, label: tr('只要声音'), fmt: 'MP3', size: '' });
+      // 视频由浏览器下，声音要桌面应用来转：先说清楚
+      out.push({ ch: { q: 'audio' }, label: tr('只要声音'), fmt: 'MP3', size: '', sub: m.browser ? tr('需要桌面应用') : '' });
       return out;
     }
     // 整页：按下载引擎读到的分辨率列，最多 4 档（最高的 + 1080/720/480 里有的）
@@ -1428,6 +1554,13 @@
       const d = mm.o.got;
       kids.push(h('button', { class: 'cx-item got', attrs: { type: 'button', role: 'menuitem' }, data: { k: 'got' } },
         h('span', { class: 'l' }, icon('done', 16), h('span', null, tr('下载过了'), h('span', { class: 'sub', text: tr('在 {where} 里', { where: d.where || 'Captae' }) }))), h('span', { class: 'size', text: tr('打开') })));
+      if (!mm.o.mine) kids.push(h('div', { class: 'cx-sep', attrs: { role: 'separator' } }));
+    }
+    if (mm.o.mine) {
+      const there = mm.o.mine.id != null;
+      const l = h('span', { class: 'l' }, icon('done', 16), h('span', null, tr('下载过了'), h('span', { class: 'sub', text: there ? tr('在浏览器的下载文件夹里') : tr('文件已移动或删除，可以重新下载') })));
+      kids.push(there ? h('button', { class: 'cx-item got', attrs: { type: 'button', role: 'menuitem' }, data: { k: 'mine' } }, l, h('span', { class: 'size', text: tr('显示§文件') }))
+        : h('div', { class: 'cx-item got still' }, l));
       kids.push(h('div', { class: 'cx-sep', attrs: { role: 'separator' } }));
     }
     let opts = [];
@@ -1471,7 +1604,7 @@
         if (f && ['need_verify', 'need_login', 'unsupported', 'rate_limited'].includes(f.code)) {
           try {
             const host = new URL(m.url).hostname;
-            if (['douyin.com','kuaishou.com','xiaohongshu.com','tiktok.com','instagram.com','facebook.com','x.com','twitter.com'].some(d => host === d || host.endsWith('.'+d))) opts.unshift({ tracecut: true, label: 'TraceCut', size: '' });
+            if (['douyin.com','kuaishou.com','xiaohongshu.com','tiktok.com','instagram.com','facebook.com','x.com','twitter.com'].some(d => host === d || host.endsWith('.'+d))) opts.unshift({ tracecut: true, label: tr('用浏览器下载'), size: '' });
           } catch { /* No recognized work URL */ }
         }
       } else {
@@ -1779,6 +1912,7 @@
       const b = e.target.closest('[data-k]');
       if (!b || !mm.m) return;
       const m = mm.m;
+      if (b.dataset.k === 'mine') { closeMenu(byKey); showFile(mm.o.mine.id); return; }
       if (b.dataset.k === 'got') { closeMenu(byKey); open({ asset: mm.o.got.assetId }); return; }
       const o = mm.opts[+b.dataset.k];
       if (o && (o.more || o.back)) {
@@ -1790,8 +1924,12 @@
       closeMenu(byKey);
       if (!o) return;
       if (o.tracecut) {
-        const pending = noteCard('TraceCut', tr('正在下载'), { ms: 310000 });
-        send({ t: 'tracecut-download', url: m.url }).then(() => { dockOut(pending); noteCard('TraceCut', tr('下载好了'), { tone: 'ok' }); }, e => { dockOut(pending); problem(e); });
+        const go = () => {
+          if (browserDownloads.has(mm.v)) return;
+          browserDownloads.add(mm.v);
+          browserWork(m, go).finally(() => browserDownloads.delete(mm.v));
+        };
+        go();
         return;
       }
       if (o.open) { window.open(o.open, '_blank', 'noopener'); return; }
@@ -1842,6 +1980,7 @@
     if (!mm) return;
     menu = null;
     mm.open = false;
+    hostEl.style.zIndex = '2147483646';
     mm.o.dl.setAttribute('aria-expanded', 'false');
     const kb = refocus && mm.el.contains(root.activeElement) && mm.el.querySelector(':focus-visible');
     if (refocus) mm.o.dl.focus({ preventScroll: true });
@@ -2001,7 +2140,7 @@ svg { display: block; flex: none; }
   /** 按钮的样子：平时 / 正在下（进度环）/ 下载过了 */
   function nbPaint(nb) {
     const job = nb.url ? postJobs.get(nb.url) : null;
-    const st = job ? 'dl' : nb.got ? 'got' : 'idle';
+    const st = job ? 'dl' : nb.got || nb.mine ? 'got' : 'idle';
     if (st !== nb.st) {
       nb.ico.replaceChildren(st === 'dl' ? ring(job.p, job.busy) : nbIcon(nb.style, st === 'got', nb.fill));
       // 只在用户点了下载以后（进度环出现、下完换成「下载过了」）做图标互换；打开网页时查出来「下载过了」直接换，不弹一下
@@ -2023,7 +2162,8 @@ svg { display: block; flex: none; }
     if (!site || !site.slots) return;
     scanTools();
     let list = [];
-    if (S.inj) { try { list = site.slots(document) || []; } catch { list = []; } }
+    // 下载都在右下角的面板里（tracecut/content/content.js）：操作栏里不再放一份
+    if (S.inj && !globalThis.traceflowPanelCovers?.()) { try { list = site.slots(document) || []; } catch { list = []; } }
     const live = new Set();
     const cov = new Set();
     for (const s of list) {
@@ -2105,13 +2245,16 @@ svg { display: block; flex: none; }
   }
   /** 浮动按钮组和原生按钮的「下载过了」 */
   function gotPaint(o) {
+    if (o.panel) { if (menu && menu.o === o && menu.m) renderMenu(menu); return; }
     if (o.native) nbPaint(o);
-    else o.label.textContent = o.got ? tr('下载过了') : tr('下载');
+    else o.label.textContent = o.got || o.mine ? tr('下载过了') : tr('下载');
   }
 
   /* ---------------- 位置 ---------------- */
   let tip = null;
   function place() {
+    // 面板换了作品：从它那里开的菜单跟着关
+    if (menu && menu.o.panel && !menu.o.box.isConnected) closeMenu(false, true);
     for (const [v, o] of overlays) {
       if (!v.isConnected || !S.inj) { o.box.remove(); overlays.delete(v); continue; }
       const r = v.getBoundingClientRect();
@@ -2121,7 +2264,8 @@ svg { display: block; flex: none; }
       const y = Math.max(r.top + 12, 8);
       // 贴着视频露在窗口里的那部分的右上角：视频比窗口宽、右边超出去时，按钮组不跟着跑到窗口外
       const right = Math.min(r.right, document.documentElement.clientWidth || innerWidth);
-      o.box.hidden = r.bottom < y + 44 || r.top > innerHeight - 44 || r.width < 240 || right - r.left < w + 24;
+      // 下载和发给 AI 都在右下角的面板里，视频上不再放一份（tracecut/content/content.js）；面板关掉了、认不出作品时才有
+      o.box.hidden = Boolean(globalThis.traceflowPanelCovers?.()) || r.bottom < y + 44 || r.top > innerHeight - 44 || r.width < 240 || right - r.left < w + 24;
       o.box.style.translate = `${Math.round(Math.max(r.left + 12, right - 12 - w))}px ${Math.round(y)}px`;
     }
     // 按钮一时看不见（抖音鼠标离开那一列一会儿就把整列藏起来）：菜单留在原地，不跳到窗口左上角
@@ -2192,6 +2336,12 @@ svg { display: block; flex: none; }
     if (scanT || dead) return;
     scanT = setTimeout(() => { scanT = 0; scanAt = performance.now(); scan(); }, Math.max(0, scanAt + 300 - performance.now()));
   };
+  chrome.storage.local.get('traceflow_downloads').then(d => readMine(d.traceflow_downloads), () => {});
+  // 右下角面板可能先画好了：到这里下载选项、发给 AI 才接得上，让它补上
+  queueMicrotask(() => globalThis.traceflowTextChanged?.());
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (!dead && area === 'local' && changes.traceflow_downloads) readMine(changes.traceflow_downloads.newValue);
+  });
   new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true });
   for (const ev of ['play', 'playing', 'loadedmetadata']) addEventListener(ev, e => { if (e.target instanceof HTMLVideoElement && !overlays.has(e.target)) scanSoon(); }, true);
 
@@ -2222,7 +2372,7 @@ svg { display: block; flex: none; }
 
   /* 点菜单和「下载」按钮以外的地方：关菜单（「下载」按钮自己负责开关）。
    * 封闭的 Shadow DOM 里的事件，外面只看得到宿主元素：网页上的点击在 window 上判断，我们自己界面里的点击在 Shadow 根上判断 */
-  addEventListener('pointerdown', e => { if (menu && e.target !== hostEl && e.target !== menu.o.host) closeMenu(); }, true);
+  addEventListener('pointerdown', e => { if (menu && e.target !== hostEl && (e.target !== menu.o.host || menu.o.panel && !e.composedPath().includes(menu.o.dl))) closeMenu(); }, true);
   root.addEventListener('pointerdown', e => {
     if (!menu) return;
     const path = e.composedPath();

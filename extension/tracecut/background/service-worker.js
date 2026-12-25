@@ -16,7 +16,14 @@ function normalizeUrl(raw) {
   return FBIGParser.extractFirstUrl(raw);
 }
 
-async function saveHistory(entry) {
+let historyQueue = Promise.resolve();
+function saveHistory(entry) {
+  const result = historyQueue.then(() => writeHistory(entry));
+  historyQueue = result.catch(() => {});
+  return result;
+}
+
+async function writeHistory(entry) {
   const data = await chrome.storage.local.get(HISTORY_KEY);
   const list = Array.isArray(data[HISTORY_KEY]) ? data[HISTORY_KEY] : [];
   const targetKey = FBIGParser.workKey(entry.url);
@@ -61,15 +68,52 @@ async function writeCollected(entry) {
     relative: entry.relative,
     source: entry.source,
     title: entry.title || '',
+    // Numbers the page had; what it did not have this time stays as it was.
+    ...numbersIn(list[existingIdx] || {}), ...numbersIn(entry),
     collectedAt: new Date().toISOString()
   };
+  // Full: what is there stays. The panel says so, and the popup can export and clear the list.
+  if (existingIdx === -1 && list.length >= MAX_COLLECTED) return { saved: false, full: true, autoCollectEnabled: true, count: list.length };
   if (existingIdx !== -1) {
     list.splice(existingIdx, 1);
   }
   list.unshift(record);
-  const trimmed = list.slice(0, MAX_COLLECTED);
-  await chrome.storage.local.set({ [COLLECTED_KEY]: trimmed });
-  return { saved: true, autoCollectEnabled: true, count: trimmed.length };
+  await chrome.storage.local.set({ [COLLECTED_KEY]: list });
+  return { saved: true, autoCollectEnabled: true, count: list.length, at: record.collectedAt };
+}
+
+function numbersIn(entry) {
+  return Object.fromEntries(['author', 'plays', 'likes', 'comments']
+    .filter((key) => typeof entry[key] === 'number' || typeof entry[key] === 'string' && entry[key])
+    .map((key) => [key, typeof entry[key] === 'string' ? entry[key].slice(0, 200) : entry[key]]));
+}
+
+const readCollected = async () => {
+  const list = (await chrome.storage.local.get(COLLECTED_KEY))[COLLECTED_KEY];
+  return Array.isArray(list) ? list : [];
+};
+// Only for the very record the numbers belong to: one that was deleted, or collected again since, is left alone.
+async function addCollectedNumbers({ url, at, numbers }) {
+  const list = await readCollected();
+  const record = list.find((item) => item.collectedAt === at && item.url === url);
+  if (!record || !numbers) return;
+  Object.assign(record, { ...numbersIn(numbers), ...numbersIn(record) });
+  await chrome.storage.local.set({ [COLLECTED_KEY]: list });
+}
+// Deleting compares with what the person was shown, in the same turn of the queue: anything changed since then
+// is not deleted but reported, so that they can look again.
+async function deleteCollected(shown) {
+  const list = await readCollected();
+  const index = list.findIndex((item) => JSON.stringify(item) === JSON.stringify(shown));
+  if (!shown || index < 0) return { ok: false, changed: true };
+  list.splice(index, 1);
+  await chrome.storage.local.set({ [COLLECTED_KEY]: list });
+  return { ok: true };
+}
+async function clearCollected(shown) {
+  if (!Array.isArray(shown) || JSON.stringify(await readCollected()) !== JSON.stringify(shown)) return { ok: false, changed: true };
+  await chrome.storage.local.remove(COLLECTED_KEY);
+  return { ok: true };
 }
 
 function waitForTabComplete(tabId, timeoutMs = 15000) {
@@ -140,6 +184,13 @@ async function lookupViaBackgroundTab(url, profileWork) {
   }
 }
 
+// The page led to another work: its files must not be saved under the one that was chosen.
+// Facebook names one work in two ways, so its numbers cannot be compared.
+function otherWork(asked, reached) {
+  const [from, to] = [asked, reached].map((link) => FBIGParser.extractTargetId(link || ''));
+  return Boolean(from && to && String(from) !== String(to)) && FBIGParser.detectPlatform(asked) !== 'facebook';
+}
+
 async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
   const url = normalizeUrl(rawUrl);
   if (!url) {
@@ -156,12 +207,15 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
 
   let finalUrl = url;
   let fallbackDateOnlyResult = null;
+  // The platform asked to slow down (HTTP 429): no other address and no background tab is tried after that.
+  let limited = false;
 
   // Fast path for X / Twitter status links via syndication JSON + Snowflake ID
   if (platform === 'x') {
     try {
       if (new URL(url).hostname.toLowerCase() === 't.co') {
         const redir = await fetch(url, { method: 'GET', redirect: 'follow' });
+        if (redir.status === 429) return { ok: false, error: '平台限制了读取，请稍后再试', errorCode: 'rate_limited' };
         finalUrl = redir.url || url;
       }
       const xId = FBIGParser.extractTargetId(finalUrl);
@@ -175,6 +229,7 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
           `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(xId)}&token=x`,
           {signal: AbortSignal.timeout(6000)}
         );
+        limited = synResp.status === 429;
         if (synResp.ok) {
           const text = await synResp.text();
           const post = JSON.parse(text);
@@ -184,7 +239,7 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
             const media = FBIGParser.extractMediaFromHtml(text, finalUrl);
             if (date && (media || (!post.mediaDetails?.length && !post.video && !post.photos?.length))) {
               const result = { ...base, ...date, ...media, method: '直接解析' };
-              await saveHistory(result);
+              await saveHistory(result).catch(console.warn);
               return { ok: true, result };
             }
           }
@@ -194,7 +249,7 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
       // Fall through to standard/tab lookup
     }
   }
-  try {
+  if (!limited) try {
     const resp = await fetch(url, {
       method: 'GET',
       credentials: 'include',
@@ -203,12 +258,14 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
       }
     });
+    limited = resp.status === 429;
     const resolved = resp.url || url;
     const resolvedId = FBIGParser.extractTargetId(resolved);
     // A login or error page has no work ID, so its dates belong to something else.
     const samePost = fallbackDateOnlyResult
       ? resolvedId === FBIGParser.extractTargetId(fallbackDateOnlyResult.url)
       : Boolean(resolvedId) || !FBIGParser.extractTargetId(url);
+    if (profileWork && otherWork(url, resolved)) return { ok: false, error: '作品未返回可下载的媒体' };
     if (samePost) finalUrl = resolved;
     if (resp.ok && samePost) {
       const html = await resp.text();
@@ -227,7 +284,7 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
           imageUrls: media?.imageUrls || null
         };
         if (localMedia || hasMedia || !useTabFallback) {
-          await saveHistory(candidate);
+          await saveHistory(candidate).catch(console.warn);
           return { ok: true, result: candidate };
         }
         // Keep date result as fallback while background tab attempts to resolve media stream
@@ -238,7 +295,7 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
     // Fallback to background tab below
   }
 
-  if (useTabFallback) {
+  if (useTabFallback && !limited) {
     let tabResult;
     try {
       tabResult = await lookupViaBackgroundTab(profileWork ? url : finalUrl, profileWork);
@@ -248,15 +305,17 @@ async function lookupUrl(rawUrl, useTabFallback = true, profileWork = false) {
     if (tabResult && (platform !== 'x' || !fallbackDateOnlyResult ||
         FBIGParser.extractTargetId(tabResult.finalUrl) === FBIGParser.extractTargetId(finalUrl))) {
       const result = { ...tabResult, url: tabResult.finalUrl || finalUrl, platform };
-      if (result.dateTimeStr) await saveHistory(result);
+      if (profileWork && otherWork(url, result.url)) return { ok: false, error: '作品未返回可下载的媒体' };
+      if (result.dateTimeStr) await saveHistory(result).catch(console.warn);
       return { ok: true, result };
     }
   }
 
   if (fallbackDateOnlyResult) {
-    await saveHistory(fallbackDateOnlyResult);
-    return { ok: true, result: fallbackDateOnlyResult };
+    await saveHistory(fallbackDateOnlyResult).catch(console.warn);
+    return { ok: true, result: fallbackDateOnlyResult, ...(limited ? { errorCode: 'rate_limited' } : {}) };
   }
+  if (limited) return { ok: false, error: '平台限制了读取，请稍后再试', errorCode: 'rate_limited' };
 
   return {
     ok: false,
@@ -302,7 +361,7 @@ async function downloadLocalWork(rawUrl, tabId, published, skip = []) {
     return { ok: true, downloads, title: work.title };
   } catch (error) {
     const label = error.message || '无法读取平台媒体';
-    return { ok: false, label, downloads };
+    return { ok: false, label, downloads, ...(error.status === 429 ? { errorCode: 'rate_limited' } : {}) };
   }
 }
 
@@ -467,6 +526,7 @@ async function downloadTikTokAttempt(url, sourceTabId, videoUrl, options) {
         return null;
       }, {signal:options.signal});
       media = await readPlayer();
+      if (['need_login','need_verify','unavailable','unsupported','rate_limited'].includes(media?.errorCode)) throw downloadFailure(media.error,media.errorCode);
     }
     if (!media?.url) {
       const direct = await tryDirect(media?.failedUrls || []);
@@ -487,8 +547,10 @@ async function downloadTikTokAttempt(url, sourceTabId, videoUrl, options) {
 }
 
 export async function waitBrowserFile(id, signal) {
-  const started = Date.now();
-  while (Date.now() - started < 300000) {
+  // Five minutes without a byte, not five minutes in all: a long download goes on as long as it moves.
+  let moved = Date.now();
+  let bytes = -1;
+  while (Date.now() - moved < 300000) {
     if (signal?.aborted) {
       await chrome.downloads.cancel(id).catch(() => {});
       throw signal.reason;
@@ -496,10 +558,23 @@ export async function waitBrowserFile(id, signal) {
     const [file] = await chrome.downloads.search({id});
     if (file?.state === 'complete') return;
     if (!file || file.state === 'interrupted') throw downloadFailure('浏览器下载失败：' + (file?.error || '记录已丢失'),interruptionCode(file?.error));
+    if (file.bytesReceived > bytes) { bytes = file.bytesReceived; moved = Date.now(); }
     await delay(400);
   }
   await chrome.downloads.cancel(id).catch(() => {});
   throw downloadFailure('浏览器下载超时','network');
+}
+
+// Only a display, from the browser's own numbers; it ends with the download.
+async function tellProgress(id, tabId, progressId) {
+  for (let last = -1;;) {
+    const [file] = await chrome.downloads.search({id}).catch(() => []);
+    if (file?.state !== 'in_progress') return;
+    const percent = file.totalBytes > 0 ? Math.min(99, Math.floor(file.bytesReceived / file.totalBytes * 100)) : 0;
+    if (percent !== last) chrome.tabs.sendMessage(tabId, {type:'DOWNLOAD_PROGRESS', progressId, percent}).catch(() => {});
+    last = percent;
+    await delay(500);
+  }
 }
 
 function downloadPageBlob(tabId, blobUrl, filename) {
@@ -529,7 +604,7 @@ function downloadPageBlob(tabId, blobUrl, filename) {
 // A request ID belongs to one button click in the initiating tab.
 async function trackPageDownload(result, message, tabId) {
   const ids = [...(result?.downloads || []).map(file => file.id), result?.downloadId].filter(Number.isInteger);
-  const noted = Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.url ? {url:message.url} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})}))).catch(console.warn);
+  const noted = Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.page || message.url ? {url:message.page || message.url} : {}),...(message.of > 1 ? {part:message.part,of:message.of} : {}),...(result?.ok === false ? {partial:true} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})}))).catch(console.warn);
   // An earlier receipt may still be waiting for the app; the progress does not wait with it.
   await Promise.race([noted, delay(500)]);
 
@@ -539,11 +614,18 @@ async function trackPageDownload(result, message, tabId) {
   let previousState;
   let previousPercent;
   // The browser can hold a file back for its safety check after the last byte: the transfer is over then.
-  const received = item => item.state === 'complete' || item.totalBytes > 0 && item.bytesReceived >= item.totalBytes && Date.now() - lastChange >= 1500;
+  const fullAt = new Map(); // by file, or one picture still coming in would undo another that is there
+  const received = item => {
+    if (item.state === 'complete') return true;
+    if (!(item.totalBytes > 0 && item.bytesReceived >= item.totalBytes)) { fullAt.delete(item.id); return false; }
+    if (!fullAt.has(item.id)) fullAt.set(item.id, Date.now());
+    return Date.now() - fullAt.get(item.id) >= 1500;
+  };
   // No overall limit: a long download is fine as long as bytes keep arriving.
   while (true) {
     const items = await Promise.all(ids.map(async id => (await chrome.downloads.search({id}))[0]));
-    if (items.some(item => !item || item.state === 'interrupted')) return {ok:false, label:'失败', downloads:result.downloads};
+    const broken = items.find(item => !item || item.state === 'interrupted');
+    if (broken || items.includes(undefined)) return {ok:false, label:'失败', error:broken?.error ? '浏览器下载失败：' + broken.error : '', downloads:result.downloads};
     const state = items.map(item => item.bytesReceived + '/' + item.state).join(',');
     if (state !== previousState) {
       previousState = state;
@@ -564,6 +646,8 @@ async function trackPageDownload(result, message, tabId) {
       downloadLedger.reconcile().catch(console.warn);
       return {...result, label:gallery ? `已保存 ${complete} 张` : '已保存'};
     }
+    // Paused by the person in the browser: it is not stuck, and it goes on when they want.
+    if (items.some(item => item.state === 'in_progress' && item.paused)) lastChange = Date.now();
     if (Date.now() - lastChange >= 60000) break;
     await delay(600);
   }
@@ -580,7 +664,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'DOWNLOAD_TIKTOK_WORK') {
-    downloadTikTokWork(message.url, _sender.tab?.id ?? message.sourceTabId, message.videoUrl).then(replyDownload,error => sendResponse({ok:false,error:error.message}));
+    downloadTikTokWork(message.url, _sender.tab?.id ?? message.sourceTabId, message.videoUrl).then(replyDownload,error => sendResponse({ok:false,error:error.message,errorCode:error.code}));
     return true;
   }
   if (message?.type === 'DOWNLOAD_LOCAL_WORK') {
@@ -607,9 +691,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === 'CLEAR_LOOKUP_HISTORY') {
+    // In the same queue as the writing, or a lookup that is being saved brings the old list back.
+    const cleared = historyQueue.then(() => chrome.storage.local.remove(HISTORY_KEY));
+    historyQueue = cleared.catch(() => {});
+    cleared.then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === 'CLEAR_COLLECTED') {
-    queueArchive(() => chrome.storage.local.remove(COLLECTED_KEY))
-      .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    queueArchive(() => clearCollected(message.shown)).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === 'DELETE_COLLECTED') {
+    queueArchive(() => deleteCollected(message.shown)).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (message?.type === 'ADD_COLLECTED_NUMBERS') {
+    queueArchive(() => addCollectedNumbers(message)).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
     return true;
   }
 
@@ -674,18 +772,23 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
   if (!platform || !(FBIGParser.extractTargetId(url) || FBIGParser.isVideoOrPostUrl(url))) throw new Error('需要单条公开作品链接');
   let result;
   if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId);
-  else if (platform === 'tiktok' && !new URL(url).pathname.includes('/photo/')) result = await downloadTikTokWork(url, tabId, null, options);
+  else if (platform === 'tiktok' && !new URL(url).pathname.includes('/photo/')) {
+    // This one answers when the file is there, so its progress is told while it comes in.
+    const told = options.progressId ? {...options,onDownload:async id => { tellProgress(id,tabId,options.progressId); await options.onDownload?.(id); }} : options;
+    result = await downloadTikTokWork(url, tabId, null, told);
+  }
   else {
     const page = tabId == null ? null : await chrome.tabs.sendMessage(tabId, {type:'GET_PROFILE_WORK',url}).catch(() => null);
     const parsed = page?.ok ? page : await lookupUrl(url, true, true);
-    if (!parsed?.ok) throw new Error(parsed?.error || '无法读取作品媒体');
+    if (!parsed?.ok) throw Object.assign(new Error(parsed?.error || '无法读取作品媒体'),{errorCode:parsed?.errorCode});
     const work = parsed.result;
     const images = Boolean(work.imageUrls?.length);
     const media = images ? work.imageUrls : [work.videoUrl].filter(Boolean);
     if (!media.length) throw new Error('作品未返回可下载媒体');
     const files = [];
+    // All of them before the first is handed over: a gallery is not left half downloaded for an address.
+    if (!media.every(isTraceCutMediaUrl)) throw new Error('平台媒体地址不受支持');
     for (const [index, raw] of media.entries()) {
-      if (!isTraceCutMediaUrl(raw)) throw new Error('平台媒体地址不受支持');
       const ext = images ? FBIGParser.imageUrlExtension(raw) || 'jpg' : 'mp4';
       const stem = FBIGParser.safeFileStem(work.title,80) || FBIGParser.extractTargetId(url) || '作品';
       const id = await namedDownload({url:raw,filename:stem+'-'+(index+1)+'.'+ext,conflictAction:'uniquify'});
@@ -693,11 +796,11 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
     }
     result = {ok:true,downloads:files};
   }
-  if (!result?.ok) throw new Error(result?.label || result?.error || '下载失败');
+  if (!result?.ok) throw Object.assign(new Error(result?.label || result?.error || '下载失败'),{errorCode:result?.errorCode});
   const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
-  await Promise.all(ids.map(id => downloadLedger.remember(id,{url,title:result.title || ''})));
-  const complete = await trackPageDownload(result, {url,progressId:crypto.randomUUID()}, tabId);
-  if (!complete?.ok) throw new Error(complete?.label || '下载失败');
+  await Promise.all(ids.map((id,part) => downloadLedger.remember(id,{url,title:result.title || '',...(ids.length > 1 ? {part,of:ids.length} : {})})));
+  const complete = await trackPageDownload(result, {url,progressId:options.progressId || crypto.randomUUID()}, tabId);
+  if (!complete?.ok) throw new Error(complete?.error || complete?.label || '下载失败');
   return complete;
 }
 

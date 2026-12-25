@@ -53,5 +53,8 @@ function scanProfile(scroll) {
     [/^\s*\{.*"result"\s*:\s*2[,}]/, '平台返回错误代码 2']
   ];
   const blocked = reasons.find(([pattern]) => pattern.test(text))?.[1] || '';
-  return { page:location.href, items:[...items.values()], blocked };
+  // The author's name as the tab says it, on the sites whose address holds a number instead.
+  const named = {douyin:/^(.{1,60}?)的(?:抖音|主页)/, xiaohongshu:/^(.{1,60}?) - 小红书/, kuaishou:/^(.{1,60}?)(?:的个人主页|-快手)/, facebook:/^(.{1,80}?) \| Facebook/}[platform];
+  const author = named?.exec(document.title.replace(/^\(\d+\+?\)\s*/,''))?.[1].trim() || '';
+  return { page:location.href, items:[...items.values()], blocked, author };
 }

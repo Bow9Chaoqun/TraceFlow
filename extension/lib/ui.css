@@ -218,6 +218,19 @@
   pointer-events: auto;
   overscroll-behavior: contain;
 }
+/* 菜单和卡片上有 12px 的小字：底再实一点、灰再深一点，压在什么画面上都不低于 4.5:1 */
+.cx-menu,
+.cx-card {
+  --glass: rgba(255, 255, 255, 0.92);
+  --ink-3: #525252;
+}
+.cx-item.still {
+  min-height: 0;
+  cursor: default;
+}
+.cx-item.still:hover {
+  background: none;
+}
 .cx-menu[data-state="open"] {
   animation: cx-pop-in var(--t-pop-in) var(--ease-out-quint);
 }
@@ -852,6 +865,41 @@
 }
 
 /* ---------------- 发给 AI：步骤（同桌面端的步骤时间线） ---------------- */
+/* 不透明的卡片（发给 AI）：和右下角的面板同一套深浅颜色 */
+.cx-solid {
+  --ink-3: #636e78;
+  --ink-4: #8a949d;
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 0 0 1px #dfe5e8, 0 16px 40px -12px rgba(0, 0, 0, 0.35);
+}
+.cx-solid.dark {
+  --card: #1f2226;
+  --well: rgba(231, 233, 234, 0.1);
+  --line-2: #3a3f44;
+  --ink: #e7e9ea;
+  --ink-2: #c3ccd3;
+  --ink-3: #98a4af;
+  --ink-4: #76818b;
+  --accent: #4aa3ff;
+  --accent-ink: #7dbcff;
+  --ok: #3ccf82;
+  --warn: #ff9a4d;
+  --err: #ff7a70;
+  background: #16181c;
+  box-shadow: 0 0 0 1px #2f3336, 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+.cx-solid.dark .cx-b.primary {
+  color: #16181c;
+}
+.cx-solid .cx-row .nm {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .cx-steps {
   margin: 12px 0 0;
   padding: 0;

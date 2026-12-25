@@ -14,8 +14,8 @@
       <h1 class="brand-name">溯光</h1>
       <span class="brand-en">TraceFlow</span>
       <div class="topbar-actions">
-        <button type="button" id="desktop-tools" class="icon-btn" aria-label="打开素材库" title="打开素材库" data-icon="album"></button>
-        <button type="button" id="desktop-ai" class="icon-btn" aria-label="打开 AI 助手" title="打开 AI 助手" data-icon="ai"></button>
+        <button type="button" id="desktop-tools" class="top-btn" title="打开素材库" data-icon="album"><span>素材库</span></button>
+        <button type="button" id="desktop-ai" class="top-btn" title="打开 AI 助手" data-icon="ai"><span>AI</span></button>
         <button type="button" id="settings-btn" class="icon-btn" aria-label="设置" title="设置" data-icon="settings" popovertarget="settings-menu"></button>
       </div>
       <div id="settings-menu" class="menu" popover aria-label="设置">
@@ -36,20 +36,29 @@
       <button type="button" role="tab" id="tab-downloads" class="nav-tab" aria-selected="false" aria-controls="pane-downloads" tabindex="-1">下载记录</button>
     </nav>
 
+    <div id="failure" class="failure" role="alert" hidden></div>
+
     <main class="workspace-body">
       <section id="pane-lookup" role="tabpanel" aria-labelledby="tab-lookup" class="pane">
-        <div id="transfer-error" class="notice error hidden" role="alert"></div>
-        <div id="lookup-status" class="notice hidden" role="status"></div>
-        <div id="lookup-result" class="card hidden"></div>
+        <section id="pasted" class="hidden" aria-label="粘贴的作品">
+          <div class="section-head">
+            <h2>粘贴的作品</h2>
+            <button type="button" id="back-to-page" class="text-btn">返回本页</button>
+          </div>
+          <div id="lookup-result" class="card"></div>
+        </section>
 
-        <section class="monitor" aria-label="当前页面">
+        <section id="monitor" aria-label="当前页面">
           <div class="section-head">
             <h2 id="current-tab-caption">当前页面</h2>
+            <button type="button" id="download-all-btn" class="text-btn" hidden>全部下载</button>
             <button type="button" id="refresh-tab-btn" class="icon-btn small" aria-label="重新检测这个页面" title="重新检测这个页面" data-icon="reload"></button>
           </div>
-          <div id="current-tab-body" class="hint">正在读取当前标签页…</div>
+          <div id="current-tab-body" class="lead">正在读取当前标签页…</div>
+          <p id="queue-status" class="status-line" role="status"></p>
           <ul id="browser-media" class="rows" aria-label="本页媒体"></ul>
           <p id="browser-media-status" class="notice hidden" role="status"></p>
+          <div id="recent"></div>
         </section>
 
         <details class="history-details">
@@ -61,30 +70,48 @@
       </section>
 
       <section id="pane-archive" role="tabpanel" aria-labelledby="tab-archive" class="pane hidden">
-        <div class="section-head">
-          <button type="button" id="export-csv-btn" class="quiet-btn" disabled>导出 CSV</button>
-          <button type="button" id="copy-all-btn" class="quiet-btn" disabled>复制表格</button>
-          <button type="button" id="clear-collected-btn" class="text-btn danger" disabled>清空</button>
+        <div id="archive-filter" class="filter">
+          <input id="archive-search" type="search" placeholder="搜索标题、作者或链接" aria-label="搜索标题、作者或链接" autocomplete="off" spellcheck="false">
+          <select id="archive-platform" aria-label="平台"></select>
+          <button type="button" id="archive-more" class="quiet-btn">更多</button>
         </div>
+        <p id="archive-count" class="status-line" role="status"></p>
         <p id="archive-clear-status" class="status-line" role="status"></p>
         <ul id="collected-list" class="rows"></ul>
       </section>
 
       <section id="pane-downloads" role="tabpanel" aria-labelledby="tab-downloads" class="pane hidden">
         <div class="section-head">
-          <p class="sync-note">下载完成后自动入库；应用没开时，下次打开再同步。</p>
+          <div class="chips" role="group" aria-label="下载记录">
+            <button type="button" id="show-all" class="chip" aria-pressed="true">全部</button>
+            <button type="button" id="show-failed" class="chip" aria-pressed="false"></button>
+          </div>
           <button type="button" id="download-record-refresh" class="icon-btn small" aria-label="同步入库" title="同步入库" data-icon="reload"></button>
         </div>
+        <p id="sync-note" class="sync-note" hidden>已保存的文件会自动入库；应用没开时，下次打开再同步。</p>
         <ul id="download-record-list" class="rows" aria-live="polite"></ul>
       </section>
     </main>
 
     <form id="lookup-form" class="composer" novalidate>
       <input id="url-input" type="text" placeholder="粘贴作品链接、分享口令或作者主页" aria-label="作品链接、分享口令或作者主页" autocomplete="off" spellcheck="false">
-      <button type="submit" id="lookup-btn" class="quiet-btn">解析</button>
-      <button type="button" id="download-any-btn" class="solid-btn">下载</button>
+      <p id="lookup-status" class="status-line" role="status"></p>
+      <div class="composer-actions">
+        <button type="submit" id="lookup-btn" class="line-btn" disabled>查看数据</button>
+        <button type="button" id="download-any-btn" class="line-btn" disabled>直接下载</button>
+      </div>
     </form>
   </div>
+
+  <dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-note"></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirm-export" class="quiet-btn">导出 CSV</button>
+      <button type="button" id="confirm-cancel" class="quiet-btn" autofocus>取消</button>
+      <button type="button" id="confirm-yes" class="solid-btn"></button>
+    </div>
+  </dialog>
 
   <script src="../shared/parser.js"></script>
   <script type="module" src="popup.js"></script>

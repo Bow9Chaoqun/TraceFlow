@@ -852,6 +852,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
     switch (m.t) {
+      // 面板的下载列表：在访达 / 资源管理器里显示这个文件。只认插件自己记下的下载
+      case 'download-show': {
+        const known = (await chrome.storage.local.get('traceflow_downloads')).traceflow_downloads?.[m.id];
+        const [file] = known ? await chrome.downloads.search({ id: m.id }) : [];
+        if (!file || file.state !== 'complete' || file.exists === false) throw new Error(tr('找不到文件，可能已移动或删除'));
+        chrome.downloads.show(m.id);
+        return {};
+      }
       case 'download-records': return downloadLedger.reconcile({refresh:true});
       case 'browser-blob': {
         if (!sender.tab || !m.url?.startsWith('blob:' + new URL(sender.tab.url).origin + '/')) throw new Error('作品页面已切换');
@@ -865,10 +873,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       }
       case 'browser-download': return standalone.item(m.itemId,tabId);
       case 'standalone-download': return standalone.link(m.url,tabId);
-      case 'tracecut-download': return downloadTraceCutWork(m.url, tabId);
+      case 'tracecut-download': return downloadTraceCutWork(m.url, tabId, m.progressId ? { progressId: String(m.progressId) } : {})
+        .catch(e => { throw Object.assign(e, { code: e.code || e.errorCode }); });
       case 'tracecut-open': {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        await chrome.tabs.create({ url: chrome.runtime.getURL('tracecut/popup/popup.html') + (tab?.id ? '?sourceTabId=' + tab.id : '') });
+        await chrome.tabs.create({ url: chrome.runtime.getURL('tracecut/popup/popup.html') + '?' + new URLSearchParams({ ...(tab?.id ? { sourceTabId: tab.id } : {}), ...(m.tab === 'collected' ? { tab: 'collected' } : {}) }) });
         return {};
       }
       case 'state': {

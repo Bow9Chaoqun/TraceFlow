@@ -34,7 +34,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
   async function request(url, platform, options = {}) {
     const response = await fetch(checked(url,platform), {credentials:'omit',signal:AbortSignal.timeout(18000),...options});
     checked(response.url,platform);
-    if (!response.ok) throw new Error('平台返回 HTTP ' + response.status);
+    if (!response.ok) throw Object.assign(new Error(response.status === 429 ? '平台限制了读取，请稍后再试' : '平台返回 HTTP ' + response.status), {status:response.status});
     return response;
   }
 
@@ -64,7 +64,11 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
         const json = await (await request(api+suffix,'douyin')).json();
         work = json.aweme_details?.find(item => String(item.aweme_id) === id);
         if (work) break;
-      } catch { /* Some share pages only publish embedded metadata. */ }
+      } catch (error) {
+        // Asked to slow down: stop here instead of trying the next address.
+        if (error?.status === 429) throw error;
+        /* Some share pages only publish embedded metadata. */
+      }
     }
     if (!work) {
       const html = await (await request('https://www.iesdouyin.com/share/video/'+id+'/','douyin')).text();
@@ -116,7 +120,9 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
   async function requestRedbook(url) {
     const response = await request(url,'xiaohongshu',{credentials:'include'});
     const state = pageState(await response.text(),'__INITIAL_STATE__');
-    const id = FBIGParser.extractTargetId(response.url) || FBIGParser.extractTargetId(url);
+    const asked = FBIGParser.extractTargetId(url);
+    const id = FBIGParser.extractTargetId(response.url) || asked;
+    if (asked && id !== asked) throw new Error('小红书返回了另一篇笔记，请重新复制链接');
     const note = state.noteData?.data?.noteData || state.note?.noteDetailMap?.[id || state.note.currentNoteId]?.note;
     if (!note || (id && note.noteId && id !== note.noteId)) throw new Error('小红书未返回该笔记，请复制带分享参数的完整链接');
     return note;
@@ -136,7 +142,10 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
       response = await request(response.url.replace('/fw/long-video/','/fw/photo/'),'kuaishou');
     }
     const state = pageState(await response.text(),'INIT_STATE');
-    const data = Object.values(state).find(item => item?.result === 1 && item.photo)?.photo;
+    const photos = Object.values(state).filter(item => item?.result === 1 && item.photo).map(item => item.photo);
+    const wanted = id || FBIGParser.extractTargetId(response.url);
+    // The page can hold recommended works too: the one asked for, when it says which it is.
+    const data = photos.find(photo => wanted && [photo.photoId, photo.id, photo.photo_id].some(value => String(value) === wanted)) || photos[0];
     if (!data) throw new Error('快手未返回该作品的媒体');
     const atlas = data.ext_params?.atlas;
     return {title:data.caption,time:data.timestamp || data.createTime,video:data.mainMvUrls?.[0]?.url,

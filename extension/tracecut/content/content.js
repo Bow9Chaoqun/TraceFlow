@@ -16,7 +16,22 @@
   const metaPlayCounts = new Map();
   const metaPlayAliases = new Map();
   const metaPlayScripts = new WeakMap();
-  const metaPlayNumber = new Intl.NumberFormat('zh-CN');
+  // Words, numbers and relative times in the language TraceFlow uses. extension/content.js (same isolated world)
+  // provides them once its catalogue is loaded; until then, and without it, the Chinese original is shown.
+  const words = () => globalThis.traceflowText;
+  const tr = (key, params) => words()?.tr(key, params) ??
+    key.replace(/§.*$/, '').replace(/\{(\w+)\}/g, (mark, name) => params?.[name] ?? mark);
+  const relativeTime = (date) => words()?.ago(date, FBIGParser.formatRelativeTime(date)) ?? FBIGParser.formatRelativeTime(date);
+  const localize = (text) => words()?.localize(text) ?? text;
+  const uiLanguage = () => words()?.lang() || 'zh-CN';
+  const numberFormats = new Map();
+  const numbers = () => {
+    const key = uiLanguage();
+    if (!numberFormats.has(key)) numberFormats.set(key, new Intl.NumberFormat(key));
+    return numberFormats.get(key);
+  };
+  const compactNumber = { format: (value) => FBIGParser.formatCount(value, uiLanguage()) };
+  const fullNumber = { format: (value) => numbers().format(value) };
   const metaCardBadges = new Map();
   const fetchedFallbackUrls = new Set();
   const recordedUrls = new Set();
@@ -117,7 +132,7 @@
     if (directId) {
       return { id: directId, url: location.href };
     }
-    const visibleVideo = findMostVisibleElement(document.querySelectorAll('article video'));
+    const visibleVideo = findMostVisibleElement(document.querySelectorAll('article video, article a[href*="/photo/"] img'));
     if (!visibleVideo) return null;
     const article = visibleVideo.closest('article');
     if (!article) return null;
@@ -219,19 +234,44 @@
     return null;
   }
 
+  // Author, plays, likes and comments go into the record as far as the page has them. They often arrive a moment
+  // after the time does; then they are added to that same record. Nothing is asked for.
+  const collectedNumbers = new Map(); // canonical URL -> { url, at: which record, known: what it has }
+  function numbersOf(result) {
+    const id = String(result.targetId || FBIGParser.extractTargetId(result.url || location.href) || '');
+    const stats = workStatsById.get(id) || {};
+    const values = { author: authorName(id, result.url), plays: playsOf(id), likes: stats.likes, comments: stats.comments };
+    return Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''));
+  }
+  function addNumbers(canonUrl, result) {
+    const record = collectedNumbers.get(canonUrl);
+    const numbers = numbersOf(result);
+    const fresh = Object.fromEntries(Object.entries(numbers).filter(([key]) => record.known[key] == null));
+    if (!Object.keys(fresh).length) return;
+    record.known = { ...fresh, ...record.known };
+    chrome.runtime.sendMessage({ type: 'ADD_COLLECTED_NUMBERS', url: record.url, at: record.at, numbers: fresh }).catch(() => {});
+  }
+
   async function recordResult(result) {
     if (!chrome.runtime?.id) return;
     const canonUrl = FBIGParser.canonicalizePostUrl(result?.url || '');
+    if (autoCollectEnabled && canonUrl && collectedNumbers.has(canonUrl)) addNumbers(canonUrl, result);
     if (!autoCollectEnabled || !result || !canonUrl || recordedUrls.has(canonUrl) || recordingUrls.has(canonUrl)) return;
     if (!FBIGParser.extractTargetId(result.url) && !result.url.includes('fb.watch')) return;
     recordingUrls.add(canonUrl);
+    const numbers = numbersOf(result);
     try {
       const resp = await chrome.runtime.sendMessage({
         type: 'RECORD_COLLECTED',
-        result: { ...result, url: FBIGParser.savedUrl(result.url), title: document.title }
+        // The caption says what the work is; the page's own title is often only the site's name.
+        result: { ...result, url: FBIGParser.savedUrl(result.url), title: captionOf(result) || document.title, ...numbers }
       });
       if (resp?.ok) {
-        if (resp.saved) recordedUrls.add(canonUrl);
+        if (resp.saved) {
+          recordedUrls.add(canonUrl);
+          collectedNumbers.set(canonUrl, { url: FBIGParser.savedUrl(result.url), at: resp.at, known: numbers });
+          addNumbers(canonUrl, result); // what came in while the record was being written
+        }
         if (typeof resp.autoCollectEnabled === 'boolean') {
           autoCollectEnabled = resp.autoCollectEnabled;
         }
@@ -372,7 +412,9 @@
     }
     for (const [workId, next] of FBIGParser.workStats(text, platform)) {
       const known = workStatsById.get(workId) || {};
-      for (const key of ['plays', 'likes', 'comments', 'title', 'cover']) {
+      // A new text without a long version: the old long one no longer belongs to it.
+      if (next.title != null && next.title !== known.title && next.caption == null && known.caption != null) { delete known.caption; changed = true; }
+      for (const key of ['plays', 'likes', 'comments', 'title', 'caption', 'cover']) {
         if (next[key] == null || next[key] === known[key]) continue;
         // An exact count beats the shortened one shown in lists.
         if (typeof known[key] === 'number' && typeof next[key] === 'string') continue;
@@ -573,7 +615,7 @@
   function requestInstagramPage(path, distance = 0) {
     if (instagramBlocked || Date.now() < instagramRetries.get(path)?.at) return;
     if (instagramPages.get(path) === 'waiting') {
-      if (instagramQueue.has(path)) instagramQueue.set(path, distance);
+      if (instagramQueue.has(path) && !(instagramQueue.get(path) < 0)) instagramQueue.set(path, distance);
       return;
     }
     if (instagramPages.has(path) || instagramPages.size >= 400) return;
@@ -641,6 +683,8 @@
   async function readInstagram(path, headers) {
     if (instagramPaused()) return null;
     await instagramSlot();
+    // The answer to the request before this one may have asked for a check: then this one is not sent.
+    if (instagramBlocked) return '';
     if (instagramPaused()) return null;
     let response;
     try {
@@ -712,6 +756,7 @@
   // author -> { next: where the list goes on, null at its end; oldest: the last work it has reached; pages }
   const instagramFeeds = new Map();
   const INSTAGRAM_FEED_PAGES = 15;
+  let instagramGrid = ''; // whose works or reels tab is shown, also behind an opened work
   const instagramNumber = (id) => { try { return BigInt(FBIGParser.instagramMediaId(id)); } catch { return null; } };
   function followInstagramFeed(author, text) {
     const feed = instagramFeeds.get(author) || { next: '', oldest: null, pages: 0 };
@@ -911,9 +956,9 @@
 
   // Why a time is still an estimate. The clock time does not change while waiting, so the label is not redrawn.
   function estimateNote() {
-    if (!instagramPaused()) return message('metaEstimated', undefined, '按作品编号估算，通常只差几分钟');
+    if (!instagramPaused()) return tr('按作品编号估算，通常只差几分钟');
     const until = new Date(instagramPausedUntil).toTimeString().slice(0, 5);
-    return message('metaEstimatedPaused', until, `按作品编号估算，通常只差几分钟。Instagram 暂时限制了读取，${until} 后自动换成准确时间`);
+    return tr('按作品编号估算，通常只差几分钟。Instagram 暂时限制了读取，{time} 后自动换成准确时间', { time: until });
   }
 
   // Labels leave out the current year; the full time is in their tooltip.
@@ -924,14 +969,14 @@
     const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count ?? workStatsById.get(id)?.plays;
     const hours = (Date.now() / 1000 - unix) / 3600;
     if (typeof count !== 'number' || hours < 1 || count / hours < 1) return '';
-    return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: count / hours < 1000 ? 0 : 1 }).format(count / hours) + '/h';
+    return compactNumber.format(count / hours) + '/h';
   }
 
   function formatMetaPlayCount(id) {
     const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count;
     if (count == null) return '';
-    const value = typeof count === 'number' ? metaPlayNumber.format(count) : count;
-    return chrome.i18n?.getMessage('metaPlayCount', [String(value)]) || `播放量 ${value}`;
+    const value = typeof count === 'number' ? fullNumber.format(count) : count;
+    return tr('播放量 {value}', { value: value });
   }
 
   const supportsMetaPlayCounts = metaPlatform === 'facebook' || metaPlatform === 'instagram';
@@ -954,6 +999,8 @@
       background: rgba(15, 18, 24, .78);
     }
     .traceflow-work-meta svg { flex: none; }
+    .traceflow-work-meta svg.saved { color: #4be08a; stroke-width: 3; opacity: 1; }
+    .is-post:not(.on-dark) svg.saved { color: #1f8f50; }
     a > .traceflow-work-meta > time { pointer-events: auto; }
     .traceflow-work-meta > * {
       display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -965,7 +1012,7 @@
     }
     .is-post > * { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
     .is-post svg { flex: none; opacity: .7; }
-    .is-post > .traceflow-rate { padding: 1px 9px; border-radius: 999px; font-weight: 700; color: #d9480f; background: rgba(247, 103, 7, .16); }
+    .is-post > .traceflow-rate { padding: 1px 9px; border-radius: 999px; font-weight: 700; color: #a8380a; background: rgba(247, 103, 7, .14); }
     a > .traceflow-work-meta {
       position: absolute; top: 6px; left: 6px; z-index: 2;
       inline-size: max-content; max-inline-size: var(--traceflow-meta-width, calc(100% - 12px));
@@ -973,7 +1020,8 @@
     .is-tile { position: absolute; top: 6px; left: 6px; z-index: 2; flex-flow: row wrap; align-items: center; gap: 2px 6px; max-width: calc(100% - 12px); inline-size: max-content; }
     .is-tile > .traceflow-rate { color: #ffb380; }
     .is-post:not(:first-child) { padding: 2px 0 6px; }
-    .is-post.on-dark > .traceflow-rate { color: #ff9a4d; }
+    .on-dark > .traceflow-rate, .on-dark .times.is-high { color: #ff9a4d; }
+    .on-dark .times.is-low { color: #6cbcf5; }
     .is-post > .traceflow-rate { pointer-events: auto; cursor: help; }
     .is-post b { font-weight: 700; }
     .traceflow-work-meta.is-post.in-dialog { flex: none; box-sizing: border-box; padding: 8px 16px; }
@@ -993,8 +1041,8 @@
     .post-author button:hover { background: rgba(128, 140, 150, .28); }
     .post-author button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 1px; }
     .times { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(128, 140, 150, .2); }
-    .times.is-high { color: #ff9a4d; background: rgba(247, 103, 7, .18); }
-    .times.is-low { color: #6cbcf5; background: rgba(29, 155, 240, .16); }
+    .times.is-high { color: #a8380a; background: rgba(247, 103, 7, .14); }
+    .times.is-low { color: #0b5c99; background: rgba(29, 155, 240, .14); }
     .analysis { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 10px 14px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(128, 140, 150, .3); }
     .analysis div { min-width: 0; }
     .analysis dt { font-size: 12px; opacity: .7; }
@@ -1007,25 +1055,27 @@
 
   // Labels on the works listed by the other sites. They print likes or views on their tiles already,
   // so tiles get what is missing there: the exact time and the hourly pace.
-  const uiLocale = chrome.i18n?.getUILanguage?.() || 'zh-CN';
-  const compactNumber = new Intl.NumberFormat(uiLocale, { notation: 'compact', maximumFractionDigits: 1 });
-  const fullNumber = new Intl.NumberFormat(uiLocale);
-  const message = (name, value, fallback) => chrome.i18n?.getMessage(name, value === undefined ? undefined : [String(value)]) || fallback;
 
   function authorFor(id, href) {
     const handle = /^\/@?([\w.]+)\//.exec(href ? new URL(href, location.href).pathname : '')?.[1]?.toLowerCase();
     return authors.get(authorOfWork.get(id)) || authors.get(handle) || authors.get(instagramVideoAuthors.get(id)) || null;
   }
 
+  const playsOf = (id) => metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count ?? workStatsById.get(id)?.plays;
+  function authorName(id, href) {
+    const person = authorFor(id, href);
+    return person?.name || person?.handle || authorOfWork.get(id) || '';
+  }
+
   // "2.2万 粉丝 · 279 关注 · 2025 · place · link", in the feed and in the panel.
   function authorFacts(author, full = false) {
     const amount = (value) => typeof value === 'number' ? (full ? fullNumber : compactNumber).format(value) : value;
     const date = author.joined && new Date(author.joined * 1000);
-    const when = date && (full ? new Intl.DateTimeFormat(uiLocale, { year: 'numeric', month: 'long' }).format(date) : String(date.getFullYear()));
+    const when = date && (full ? new Intl.DateTimeFormat(uiLanguage(), { year: 'numeric', month: 'long' }).format(date) : String(date.getFullYear()));
     return [
-      author.followers != null && { text: message('metaFollowers', amount(author.followers), `${amount(author.followers)} 粉丝`), strong: true },
-      author.following != null && { text: message('metaFollowing', amount(author.following), `${amount(author.following)} 关注`) },
-      when && { text: message('metaJoined', when, `${when} 加入`), icon: 'calendar' },
+      author.followers != null && { text: tr('{value} 粉丝', { value: amount(author.followers) }), strong: true },
+      author.following != null && { text: tr('{value} 关注', { value: amount(author.following) }) },
+      when && { text: tr('{value} 加入', { value: when }), icon: 'calendar' },
       author.place && { text: author.place, icon: 'place' },
       author.link && { text: new URL(author.link).hostname.replace(/^www\./, ''), icon: 'link', href: author.link }
     ].filter(Boolean);
@@ -1076,17 +1126,24 @@
       times: current ? current.plays / typical : null
     };
   }
+  // A small tick in the first pill of a cover: this work has been downloaded.
+  function markSaved(pill) {
+    const tick = drawPanelIcon('tick', 13);
+    tick.classList.add('saved');
+    // No role="img": the label is placed by the first picture found in the cover, and that must not be this one.
+    pill.append(tick);
+  }
   const percent = (value) => `${(value * 100).toFixed(value < 0.1 ? 1 : 0)}%`;
   function paceText(days) {
     if (days == null) return null;
     const value = days < 1 ? '<1' : days.toFixed(days < 10 ? 1 : 0).replace(/\.0$/, '');
-    return message('anDays', value, `${value} 天一条`);
+    return tr('{value} 天一条', { value: value });
   }
   function timesLabel(times) {
     const node = document.createElement('span');
     node.className = `times ${times >= 1.5 ? 'is-high' : times <= 0.5 ? 'is-low' : ''}`;
     const value = times >= 10 ? fullNumber.format(Math.round(times)) : times.toFixed(1);
-    node.textContent = message('anTimes', value, `平时的 ${value} 倍`);
+    node.textContent = tr('平时的 {value} 倍', { value: value });
     return node;
   }
   function analysisGrid(found) {
@@ -1102,13 +1159,13 @@
       box.append(name, figure);
       grid.append(box);
     };
-    cell(message('anTypical', undefined, '平时播放'), compactNumber.format(found.typical));
-    cell(message('anBest', undefined, '最高播放'), compactNumber.format(found.best.plays));
-    cell(message('anEngagement', undefined, '互动率'), found.engagement == null ? null : percent(found.engagement));
-    cell(message('anReach', undefined, '播放占粉丝'), found.reach == null ? null : percent(found.reach));
-    cell(message('anPace', undefined, '更新频率'), paceText(found.days));
+    cell(tr('平时播放'), compactNumber.format(found.typical));
+    cell(tr('最高播放'), compactNumber.format(found.best.plays));
+    cell(tr('互动率'), found.engagement == null ? null : percent(found.engagement));
+    cell(tr('播放占粉丝'), found.reach == null ? null : percent(found.reach));
+    cell(tr('更新频率'), paceText(found.days));
     const note = document.createElement('small');
-    note.textContent = message('anSample', found.count, `按最近 ${found.count} 条作品计算`);
+    note.textContent = tr('按最近 {n} 条作品计算', { n: found.count });
     grid.append(note);
     return grid;
   }
@@ -1122,7 +1179,7 @@
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.textContent = open ? message('metaLess', undefined, '收起') : message('metaMore', undefined, '展开');
+    toggle.textContent = open ? tr('收起§作者资料') : tr('展开§作者资料');
     toggle.append(drawPanelIcon(open ? 'expand' : 'fold', 12));
     toggle.addEventListener('click', (event) => {
       event.preventDefault();
@@ -1140,9 +1197,9 @@
       line.append(node);
     };
     if (found) {
-      fact(message('anTypical', undefined, '平时播放'), compactNumber.format(found.typical));
-      fact(message('anEngagement', undefined, '互动率'), found.engagement == null ? null : percent(found.engagement));
-      fact(message('anPace', undefined, '更新频率'), paceText(found.days));
+      fact(tr('平时播放'), compactNumber.format(found.typical));
+      fact(tr('互动率'), found.engagement == null ? null : percent(found.engagement));
+      fact(tr('更新频率'), paceText(found.days));
     }
     if (!open) box.append(line);
     // Last row: link, the start of the introduction, and the button that opens the rest.
@@ -1253,7 +1310,8 @@
         const rate = hourlyPlays(id, unix);
         const author = inPost && authorFor(id, hrefs.get(card));
         const authorKey = author && (author.handle || author.name);
-        const shown = JSON.stringify([date.dateTimeStr, views, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
+        const saved = doneWorks.has(`${metaPlatform}/${id}`);
+        const shown = JSON.stringify([saved, date.dateTimeStr, views, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
         let badge = platformBadges.get(card);
         if (badge?.isConnected && badge.dataset.shown === shown) continue;
         if (!metaCardStyle) {
@@ -1274,23 +1332,24 @@
           return node;
         };
         const when = withoutThisYear(date.dateTimeStr.slice(0, 16));
-        const rows = [item('', inPost ? chrome.i18n?.getMessage('metaPublished', [when]) || `发布于 ${when}` : when, inPost && 'calendar')];
+        const rows = [item('', inPost ? tr('发布于 {value}', { value: when }) : when, inPost && 'calendar')];
         if (views != null) {
-          const value = typeof views === 'number' ? metaPlayNumber.format(views) : views;
-          rows.push(item('', chrome.i18n?.getMessage('metaViews', [value]) || `浏览量 ${value}`, 'view'));
+          const value = typeof views === 'number' ? fullNumber.format(views) : views;
+          rows.push(item('', tr('浏览量 {value}', { value: value }), 'view'));
         }
         if (rate) {
           const pace = item('traceflow-rate', rate);
-          pace.title = message('metaHourly', undefined, '平均每小时播放：播放量除以发布至今的小时数');
+          pace.title = tr('平均每小时播放：播放量除以发布至今的小时数');
           rows.push(pace);
         }
         badge.classList.toggle('on-dark', inPost && isDarkPage());
         const times = author ? analyseAuthor(author, id)?.times : null;
         if (times != null) rows.push(timesLabel(times));
         if (author) rows.push(postAuthor(authorKey, author, schedulePlatformCards, id));
+        if (saved) markSaved(rows[0]);
         badge.replaceChildren(...rows);
         badge.dataset.shown = shown;
-        badge.title = date.dateTimeStr;
+        badge.title = [saved && tr('已下载'), date.dateTimeStr].filter(Boolean).join(' · ');
         badge.dataset.work = id;
         if (!inPost && canAnchor(card, covers.get(card))) card.setAttribute('data-traceflow-meta-anchor', '');
         if (inPost) {
@@ -1315,6 +1374,39 @@
     cardObserver.observe(document.documentElement, { childList: true, subtree: true });
     schedulePlatformCards();
   }
+
+  // An opened Instagram work is described by the panel alone: no second label in the post and no buttons on the video.
+  // They come back when the visitor has closed the panel for this work, or when it has nothing to show.
+  const openedWork = () => metaPlatform === 'instagram' && /^\/(?:[\w.]+\/)?(?:p|reel|tv)\/([\w-]{5,})\/?$/.exec(location.pathname)?.[1] || '';
+  // In a feed it is closed for the work it showed, not for the address of the page.
+  const panelDismissed = () => dismissedForUrl !== null && [location.href, lastResult?.url].some((url) => url && dismissedForUrl === FBIGParser.canonicalizePostUrl(url));
+  let opened = { id: '', at: 0 };
+  const panelCoversOpened = () => {
+    const id = openedWork();
+    if (id !== opened.id) {
+      opened = { id, at: Date.now() };
+      if (id) setTimeout(scheduleMetaCards, 2100);
+    }
+    // The panel needs a moment to appear; the buttons must not flash up meanwhile. A panel that has the play
+    // count only cannot download yet, so it does not replace them.
+    return Boolean(id && chrome.runtime?.id && !panelDismissed() && (document.getElementById(BADGE_ID)?.dataset.work === id || Date.now() - opened.at < 2000));
+  };
+  // Asked by extension/content.js (same isolated world) before it puts its buttons on a video or in the site's own bar.
+  // The panel has all of them, on every site and page. They come back when the visitor closed the panel or it is not
+  // there; not in the moment before it appears, or they would flash up. On the timelines of Facebook's pages and groups
+  // the panel does not follow the posts, so the buttons stay the way to download from there.
+  const ownTimeline = () => metaPlatform === 'facebook' && !FBIGParser.extractTargetId(location.href) && !/^\/(?:home\.php|watch\/?)?$/.test(location.pathname);
+  let coveredAt = Date.now();
+  let coverTimer = null;
+  globalThis.traceflowPanelCovers = () => {
+    if (!chrome.runtime?.id || panelDismissed()) return false;
+    const host = document.getElementById(BADGE_ID);
+    if (panelCoversOpened() || host && (host.dataset.current || !ownTimeline())) { coveredAt = Date.now(); return true; }
+    const left = coveredAt + 2500 - Date.now();
+    if (left <= 0) return false;
+    if (!coverTimer) coverTimer = setTimeout(() => { coverTimer = null; globalThis.traceflowPanelMoved?.(); }, left + 50);
+    return true;
+  };
 
   // A post opened over the page is one wide box with the picture beside the text. The label belongs in the text
   // column under the author's name; at the top of the box it would lie on the dimmed page.
@@ -1398,6 +1490,10 @@
       feedPosts = new Map([...cards].filter(([card, id]) => card.tagName !== 'A' && id));
       if (metaPlatform === 'instagram') {
         const wanted = new Set();
+        // Opening a work changes the address while the grid stays behind it: it is still the same author's list.
+        if (!document.querySelector('[role="dialog"] article')) {
+          instagramGrid = /^\/([\w.]+)\/(?:reels\/)?$/.test(location.pathname) && FBIGParser.profileKey(location.href)?.split('/')[1] || '';
+        }
         for (const [card, id] of cards) {
           if (!id) continue;
           const { top, bottom } = card.getBoundingClientRect();
@@ -1414,10 +1510,10 @@
             if (instagramVideoAuthors.get(id) === '') instagramVideoAuthors.set(id, posted);
             if (!(authors.has(posted) && instagramPages.get(`/${posted}/reels/`) === 'done')) ask(`/${posted}/reels/`);
           }
-          const lister = posted || FBIGParser.profileKey(location.href)?.split('/')[1];
+          const lister = posted || instagramGrid || FBIGParser.profileKey(location.href)?.split('/')[1];
           const listed = instagramViewer && lister && instagramPages.get(`/${lister}/reels/`) === 'waiting' && !instagramListed.has(lister);
           // Only the works and reels tabs list the author's own works; saved and tagged ones are other people's.
-          const own = card.tagName === 'A' && lister && /^\/[\w.]+\/(?:reels\/)?$/.test(location.pathname);
+          const own = card.tagName === 'A' && lister && lister === instagramGrid;
           if (instagramLacks(id) && !listed) ask(own && instagramFeedFor(lister, id) || `/p/${id}/`);
           const author = instagramVideoAuthors.get(id);
           if (author && !metaPlayCounts.has(id) && instagramPages.get(`/p/${id}/`) === 'done') ask(`/${author}/reels/`);
@@ -1446,6 +1542,8 @@
           requestFacebookAuthor(owner);
         }
       }
+      const shown = panelCoversOpened() && openedWork();
+      if (shown) for (const [card, id] of cards) if (id === shown && card.tagName !== 'A') cards.delete(card);
       for (const [card, badge] of metaCardBadges) {
         const id = cards.get(card);
         if (id && (formatMetaPlayCount(id) || cardDate(id) || card.tagName !== 'A' && authorFor(id))) continue;
@@ -1485,12 +1583,14 @@
           (instagramBlocked || instagramPages.get(`/p/${id}/`) === 'done' && (!source || instagramPages.get(`/${source}/reels/`) === 'done')));
         const inPost = card.tagName !== 'A';
         badge.classList.toggle('is-post', inPost);
+        badge.classList.toggle('on-dark', inPost && isDarkPage());
         const rate = inPost && idCache.has(id) ? hourlyPlays(id, published.unix) : '';
         const author = inPost && authorFor(id);
         const authorKey = author && (author.handle || author.name);
         // A photo's cover has no plays to show, so it gets its likes and comments instead.
         const photo = !inPost && !label && instagramPhotos.has(id) && !instagramVideoAuthors.has(id) ? workStatsById.get(id) : null;
-        const fingerprint = JSON.stringify([published?.dateTimeStr ?? null, published?.estimated && estimateNote(), label, photo?.likes, photo?.comments, missing, later, inPost, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
+        const saved = doneWorks.has(`${metaPlatform}/${id}`);
+        const fingerprint = JSON.stringify([saved, published?.dateTimeStr ?? null, published?.estimated && estimateNote(), label, photo?.likes, photo?.comments, missing, later, inPost, rate, author, openAuthors.has(authorKey), author && analyseAuthor(author, id)]);
         if (badge.dataset.metadata !== fingerprint) {
           const rows = [];
           if (published) {
@@ -1498,11 +1598,11 @@
             const short = withoutThisYear(published.label);
             time.dateTime = published.iso;
             time.title = published.estimated ? `${published.dateTimeStr}\n${estimateNote()}` : published.dateTimeStr;
-            time.textContent = inPost ? chrome.i18n?.getMessage('metaPublished', [short]) || `发布于 ${short}` : short;
+            time.textContent = inPost ? tr('发布于 {value}', { value: short }) : short;
             rows.push(time);
           }
           const plays = document.createElement('span');
-          plays.textContent = label || (missing ? chrome.i18n?.getMessage('metaViewsUnavailable') || '播放量未提供' : later ? message('metaViewsLater', undefined, '播放量稍后重试') : '');
+          plays.textContent = label || (missing ? tr('播放量未提供') : later ? tr('播放量稍后重试') : '');
           const playsText = plays.textContent;
           if (!inPost && playsText) {
             const count = metaPlayCounts.get(metaPlayAliases.get(id) || id)?.count;
@@ -1515,12 +1615,12 @@
             draw(rows.find(row => row === plays), 'play');
           }
           const reactions = [];
-          for (const [value, icon, name, text] of [[photo?.likes, 'heart', 'metaLikes', '点赞'], [photo?.comments, 'comment', 'metaComments', '评论']]) {
+          for (const [value, icon, text] of [[photo?.likes, 'heart', (amount) => tr('点赞 {value}', { value: amount })], [photo?.comments, 'comment', (amount) => tr('评论 {value}', { value: amount })]]) {
             if (value == null) continue;
             const node = document.createElement('span');
             node.textContent = typeof value === 'number' ? compactNumber.format(value) : value;
             const amount = typeof value === 'number' ? fullNumber.format(value) : value;
-            reactions.push(message(name, amount, `${text} ${amount}`));
+            reactions.push(text(amount));
             draw(node, icon);
             rows.push(node);
           }
@@ -1530,19 +1630,19 @@
             if (rate) {
               const pace = document.createElement('span');
               pace.className = 'traceflow-rate';
-              if (isDarkPage()) pace.style.color = '#ff9a4d';
               pace.textContent = rate;
-              pace.title = message('metaHourly', undefined, '平均每小时播放：播放量除以发布至今的小时数');
+              pace.title = tr('平均每小时播放：播放量除以发布至今的小时数');
               rows.push(pace);
             }
             const times = author ? analyseAuthor(author, id)?.times : null;
             if (times != null) rows.push(timesLabel(times));
             if (author) rows.push(postAuthor(authorKey, author, scheduleMetaCards, id));
           }
+          if (saved && rows[0]) markSaved(rows[0]);
           badge.replaceChildren(...rows);
           if (!inPost) alignLabel(badge, card.querySelector('img, video, [role="img"], [style*="background-image"]'));
           badge.dataset.metadata = fingerprint;
-          badge.title = [published?.dateTimeStr, playsText, ...reactions].filter(Boolean).join(' · ');
+          badge.title = [saved && tr('已下载'), published?.dateTimeStr, playsText, ...reactions].filter(Boolean).join(' · ');
         }
       }
     });
@@ -1631,6 +1731,19 @@
   // For the download button next to a post (extension/content.js, same isolated world).
   if (supportsMetaPlayCounts) globalThis.traceflowPageMedia = (id) => mediaCache.get(String(id)) || null;
 
+  // The article that is this very work, not one that only links to it or quotes it. The link around a post's time
+  // names it; without one, a single article on the page is taken unless its links name another work.
+  function articleOf(id) {
+    const own = (el, selector) => Array.from(el.querySelectorAll(selector)).filter((node) => node.closest('article') === el);
+    const articles = Array.from(document.querySelectorAll('article'));
+    const named = (el) => own(el, 'a[href] time').map((time) => FBIGParser.extractTargetId(time.closest('a').href)).find(Boolean);
+    const exact = articles.find((el) => named(el) === String(id));
+    if (exact) return exact;
+    const links = (el) => new Set(own(el, 'a[href]').map((a) => FBIGParser.extractTargetId(a.href)).filter(Boolean));
+    return articles.find((el) => !named(el) && links(el).size === 1 && links(el).has(String(id))) ||
+      (articles.length === 1 && !named(articles[0]) && !links(articles[0]).size ? articles[0] : null);
+  }
+
   async function resolveMediaForCurrentPage(overrideId) {
     const platform = FBIGParser.detectPlatform(location.href);
     const tkCtx = platform === 'tiktok' ? detectActiveTikTokContext() : null;
@@ -1640,6 +1753,8 @@
     const url = tkCtx?.url || dyCtx?.url || ksCtx?.url || xCtx?.url || location.href;
     const targetId =
       overrideId || tkCtx?.id || dyCtx?.id || ksCtx?.id || xCtx?.id || FBIGParser.extractTargetId(url);
+    const pageHref = location.href;
+    let limited = false;
 
     // A post inside a feed: only its own data will do, the rest of the page is about other posts.
     if (supportsMetaPlayCounts && targetId && targetId !== FBIGParser.extractTargetId(location.href)) return feedMedia(targetId);
@@ -1647,6 +1762,7 @@
     if (platform === 'facebook' && /^\d+$/.test(targetId) && /^\/reels?\//.test(new URL(url).pathname)) {
       if (!facebookWatchMedia.has(targetId)) await lookupFacebookWatch(url, targetId);
       if (facebookWatchMedia.has(targetId)) return facebookWatchMedia.get(targetId);
+      limited = readingPaused(platform);
     }
 
     if (targetId && mediaCache.has(targetId)) {
@@ -1665,11 +1781,14 @@
 
     // X / Twitter fallback: query public syndication endpoint for highest-bitrate MP4 / orig photos
     if (platform === 'x' && targetId) {
-      try {
+      limited = readingPaused(platform);
+      if (!limited) try {
         const synResp = await fetch(
           `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(targetId)}&token=x`,
           { credentials: 'omit' }
         );
+        limited = synResp.status === 429;
+        if (limited) pauseReading(platform);
         if (synResp.ok) {
           const synText = await synResp.text();
           indexPayload(synText);
@@ -1682,10 +1801,11 @@
       } catch {
         // Ignore and check DOM photos below
       }
+      if (location.href !== pageHref) return null;
       // Replies on the same page have their own photos; read only this post.
-      const article = Array.from(document.querySelectorAll('article'))
-        .find((el) => el.querySelector(`a[href*="/status/${targetId}"]`));
+      const article = articleOf(targetId);
       const xPhotos = Array.from(article?.querySelectorAll('img[src*="pbs.twimg.com/media/"]') || [])
+        .filter((img) => img.closest('article') === article)
         .map((img) => {
           try {
             const u = new URL(img.src);
@@ -1696,14 +1816,24 @@
           }
         })
         .filter((v, i, arr) => v && arr.indexOf(v) === i);
-      if (xPhotos.length > 0 && !article.querySelector('video')) {
+      if (xPhotos.length > 0 && !Array.from(article.querySelectorAll('video')).some((video) => video.closest('article') === article)) {
         return { mediaType: 'images', imageUrls: xPhotos, videoUrl: null };
       }
     }
 
+    // Another work may have been opened while the requests above were under way; the page now shows that one.
+    if (location.href !== pageHref) return null;
+    // With several posts on the page, only the one asked for; null when it cannot be told apart.
+    let post = document;
+    if (targetId && (platform === 'instagram' || platform === 'x')) {
+      if (document.querySelector('article')) post = articleOf(targetId);
+    }
+    // A post quoted inside this one is an article of its own.
+    const inPost = (selector) => Array.from(post?.querySelectorAll(selector) || []).filter((el) => post === document || el.closest('article') === post);
+
     // DOM fallback: check Instagram photo/carousel post if no video element inside article
-    if (platform === 'instagram' && !document.querySelector('article video, main video')) {
-      const igImgs = Array.from(document.querySelectorAll('article img[srcset], main article img[src^="https://"]'))
+    if (platform === 'instagram' && post && post !== document && !inPost('video').length) {
+      const igImgs = inPost('img[srcset], img[src^="https://"]')
         .filter((img) => {
           const r = img.getBoundingClientRect();
           return (img.naturalWidth >= 250 || r.width >= 200) && !img.alt?.includes('头像');
@@ -1734,7 +1864,7 @@
     }
 
     // DOM video element (on TikTok web, <video> stream is watermark-free)
-    const videoEl = findMostVisibleElement(document.querySelectorAll('video'));
+    const videoEl = findMostVisibleElement(inPost('video'));
     const domSrc = videoEl?.currentSrc || videoEl?.src || '';
     if (/^https?:\/\//i.test(domSrc)) {
       return { mediaType: 'video', videoUrl: domSrc, imageUrls: null };
@@ -1744,8 +1874,13 @@
       return { mediaType: 'video', videoUrl: sourceEl.src, imageUrls: null };
     }
 
+    if (limited || readingPaused(platform)) return { limited: true };
     try {
       const resp = await fetch(url, { credentials: 'include', headers: { Accept: 'text/html' } });
+      if (resp.status === 429) {
+        pauseReading(platform);
+        return { limited: true };
+      }
       if (resp.ok) {
         const html = await resp.text();
         indexPayload(html);
@@ -1978,9 +2113,17 @@
 
   const facebookWatchRequests = new Map();
   const facebookWatchMedia = new Map();
+  // A platform that answered HTTP 429 is not asked for pages again until then; what the page already holds stays usable.
+  const limitedUntil = { facebook: 0, x: 0, tiktok: 0 };
+  const readingPaused = (platform) => platform === 'instagram' ? instagramPaused() : Date.now() < limitedUntil[platform];
+  function pauseReading(platform) {
+    if (platform === 'instagram') pauseInstagram();
+    else if (platform in limitedUntil) limitedUntil[platform] = Date.now() + 300000;
+  }
 
   function lookupFacebookWatch(url, id) {
     if (facebookWatchRequests.has(id)) return facebookWatchRequests.get(id);
+    if (readingPaused('facebook')) return Promise.resolve(null);
     const request = (async () => {
       const watchUrl = new URL('/watch/', url);
       watchUrl.searchParams.set('v', id);
@@ -1989,6 +2132,7 @@
         headers: { Accept: 'text/html,application/xhtml+xml' },
         signal: AbortSignal.timeout(10000)
       });
+      if (response.status === 429) pauseReading('facebook');
       if (!response.ok) return null;
       const html = await response.text();
       if (indexMetaPlayCounts(html, 'facebook', false)) scheduleScan(150);
@@ -2024,16 +2168,26 @@
   }
 
   async function fallbackFetchCurrentUrl(url) {
-    if (fetchedFallbackUrls.has(url)) return;
+    const platform = FBIGParser.detectPlatform(url);
+    // While the platform limits reading, nothing is asked for; a scan after the pause comes back here.
+    if (fetchedFallbackUrls.has(url) || readingPaused(platform)) return;
     fetchedFallbackUrls.add(url);
     try {
-      const platform = FBIGParser.detectPlatform(url);
       const targetId = FBIGParser.extractTargetId(url);
       const facebookReel = platform === 'facebook' && /^\d+$/.test(targetId) && /^\/reels?\//.test(new URL(url).pathname);
       let parsed = facebookReel ? await lookupFacebookWatch(url, targetId) : null;
+      if (!parsed && readingPaused(platform)) {
+        fetchedFallbackUrls.delete(url);
+        return;
+      }
       if (!parsed) {
         // Instagram leaves the work data out unless an HTML page is asked for.
         const resp = await fetch(url, { credentials: 'include', headers: { Accept: 'text/html' } }).catch(() => null);
+        if (resp?.status === 429) {
+          pauseReading(platform);
+          if (readingPaused(platform)) fetchedFallbackUrls.delete(url);
+          return;
+        }
         const html = resp?.ok ? await resp.text() : '';
         if (location.href !== url && platform !== 'facebook' && platform !== 'instagram') return;
         if (location.href === url) {
@@ -2062,6 +2216,7 @@
       try {
         const response = await fetch(url, { credentials });
         if (response.ok) return await response.blob();
+        if (response.status === 429) return 'limited';
       } catch {
         // A CDN with wildcard CORS may only allow requests without credentials.
       }
@@ -2102,16 +2257,16 @@
   }
 
   function getDownloadButtonLabel(result) {
-    if (FBIGParser.usesLocalMedia(result?.platform)) return '下载作品';
+    if (FBIGParser.usesLocalMedia(result?.platform)) return tr('下载作品');
     const tid = result?.targetId || FBIGParser.extractTargetId(result?.url || location.href);
     const cached = tid ? mediaCache.get(String(tid)) : null;
     if (cached?.mediaType === 'images' && cached.imageUrls?.length) {
-      return `下载 ${cached.imageUrls.length} 张`;
+      return tr('下载 {n} 张', { n: cached.imageUrls.length });
     }
     if ((result?.url || location.href).includes('/photo/')) {
-      return '下载图文';
+      return tr('下载图文');
     }
-    return '下载原片';
+    return tr('下载原片');
   }
 
   // The panel is redrawn as a whole; a picture that is made anew each time would blink.
@@ -2140,13 +2295,15 @@
     again.type = 'button';
     again.className = 'mini';
     again.dataset.action = 'reload';
-    again.textContent = '溯光已更新，点这里刷新页面';
+    again.textContent = tr('溯光已更新，点这里刷新页面');
     again.addEventListener('click', () => location.reload());
     root.replaceChildren(again);
   }
   function removeBadge() {
     const existing = document.getElementById(BADGE_ID);
-    if (existing) existing.remove();
+    if (!existing) return;
+    existing.remove();
+    globalThis.traceflowPanelMoved?.();
   }
 
   let activeDownloadProgress;
@@ -2159,7 +2316,10 @@
   async function executePageDownload(result, onProgress) {
     const progressId = onProgress ? crypto.randomUUID() : undefined;
     if (onProgress) activeDownloadProgress = {id:progressId, update:onProgress};
-    const sendDownload = message => chrome.runtime.sendMessage({...message, progressId});
+    // The work's own page and caption go with the file: they name it in the lists and in the library.
+    const about = { page: FBIGParser.savedUrl(result.url || location.href), title: captionOf(result) };
+    let part = {}; // which file of how many
+    const sendDownload = message => chrome.runtime.sendMessage({...about, ...part, ...message, progressId});
     if (FBIGParser.usesLocalMedia(result.platform)) {
       const id = result.targetId || FBIGParser.extractTargetId(result.url || location.href);
       const url = result.platform === 'douyin' && id ? `https://www.douyin.com/video/${id}` : result.url || location.href;
@@ -2188,9 +2348,11 @@
       if (onProgress) activeDownloadProgress.update = null;
       for (let i = 0; i < total; i++) {
         const imgUrl = media.imageUrls[i];
+        part = { part: i, of: total };
         const idxStr = String(i + 1).padStart(2, '0');
         // Let the browser stream X videos instead of holding each whole file in the page.
         let rawBlob = result.platform === 'x' && FBIGParser.imageUrlExtension(imgUrl) === 'mp4' ? null : await fetchMediaBlob(imgUrl);
+        if (rawBlob === 'limited') return { ok: false, label: okCount ? `平台限制读取，已保存 ${okCount} 张` : '平台限制读取，稍后再试' };
         if (rawBlob) {
           rawBlob = await convertWebpBlobToJpeg(rawBlob);
           const ext = FBIGParser.mediaFileExtension(new Uint8Array(await rawBlob.slice(0,64).arrayBuffer()));
@@ -2227,7 +2389,7 @@
 
     const videoUrl = media?.videoUrl;
     if (!videoUrl) {
-      return { ok: false, label: '未找到源' };
+      return { ok: false, label: media?.limited ? '平台限制读取，稍后再试' : '未找到源' };
     }
 
     const filename = `${plat}-${result.ymd}-${targetId}.mp4`;
@@ -2337,6 +2499,7 @@
     const keep = (value, size, room) => Math.max(8, Math.min(value, Math.max(8, room - size - 8)));
     host.style.right = `${keep(panelPlace?.right ?? 20, width, innerWidth)}px`;
     host.style.bottom = `${keep(panelPlace?.bottom ?? ({ instagram: 100, x: 80 }[metaPlatform] || 20), height, innerHeight)}px`;
+    globalThis.traceflowPanelMoved?.(); // progress cards of extension/content.js keep clear of the panel
   }
   function dragPanel(handle) {
     handle.addEventListener('pointerdown', (event) => {
@@ -2374,16 +2537,73 @@
 
   let panelTab = 'work';
   let panelSettings = false;
+  // What was collected and downloaded, kept up to date by the storage events; the panel draws from here.
+  const DOWNLOADS_KEY = 'traceflow_downloads';
   let panelLists = { collected: [], downloads: [] };
-  async function loadPanelLists() {
-    try {
-      const data = await chrome.storage.local.get([COLLECTED_KEY, 'traceflow_downloads']);
-      panelLists = {
-        collected: (data[COLLECTED_KEY] || []).slice(0, 5),
-        downloads: Object.values(data.traceflow_downloads || {}).sort((a, b) => b.at - a.at).slice(0, 5)
-      };
-    } catch { /* The lists stay as they were. */ }
+  let downloadRecords = [];
+  const takeCollected = (list) => { panelLists = { ...panelLists, collected: (list || []).slice(0, 6) }; };
+  function takeDownloads(records) {
+    downloadRecords = Object.values(records || {}).sort((a, b) => b.at - a.at);
+    panelLists = { ...panelLists, downloads: downloadRecords.slice(0, 6) };
+    countDone();
+    // Draw once more when the oldest record that still counts as running stops doing so.
+    clearTimeout(staleTimer);
+    const ends = downloadRecords.filter((record) => !record.state && isRunning(record)).map((record) => record.at + 600000 - Date.now());
+    if (ends.length) staleTimer = setTimeout(() => { takeDownloads(downloadRecords); drawn(); }, Math.min(...ends) + 50);
   }
+  const drawn = () => { if (document.getElementById(BADGE_ID)) renderBadge(lastResult); };
+  {
+    // An event that comes before the first answer is newer than that answer.
+    const heard = new Set();
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[COLLECTED_KEY]) { heard.add(COLLECTED_KEY); takeCollected(changes[COLLECTED_KEY].newValue); }
+      if (!changes[DOWNLOADS_KEY]) return;
+      heard.add(DOWNLOADS_KEY);
+      takeDownloads(changes[DOWNLOADS_KEY].newValue);
+      drawn();
+    });
+    chrome.storage?.local?.get([COLLECTED_KEY, DOWNLOADS_KEY]).then((data) => {
+      if (!heard.has(COLLECTED_KEY)) takeCollected(data[COLLECTED_KEY]);
+      if (!heard.has(DOWNLOADS_KEY)) takeDownloads(data[DOWNLOADS_KEY]);
+      drawn();
+    }, () => {});
+  }
+
+  const { workName, recordWork: nameOfRecord, isRunning, isUnknown, doneWorks: worksDone } = FBIGParser;
+  const nameOfResult = (result) => result ? workName(result.url || location.href, String(result.targetId || '')) : '';
+  function captionOf(result) {
+    const id = String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href) || '');
+    return workStatsById.get(id)?.title || '';
+  }
+  const savedHere = new Map(); // work -> when this page saved it; the browser may still be checking the file then
+  let staleTimer = null;
+  let doneWorks = new Set(); // for the marks on covers: one lookup per cover, however many records there are
+  function countDone() {
+    const works = worksDone(downloadRecords);
+    for (const name of savedHere.keys()) works.add(name);
+    const changed = works.size !== doneWorks.size || [...works].some((name) => !doneWorks.has(name));
+    doneWorks = works;
+    if (!changed) return;
+    if (supportsMetaPlayCounts) scheduleMetaCards();
+    if (PLATFORM_CARDS) schedulePlatformCards();
+  }
+  // 'running', 'done' or '' for the work that is open.
+  function downloadState(name) {
+    if (!name) return '';
+    if (downloadRecords.some((record) => isRunning(record) && record.at > (savedHere.get(name) || 0) && nameOfRecord(record) === name)) return 'running';
+    return doneWorks.has(name) ? 'done' : '';
+  }
+  let askedAgain = ''; // the work whose button asks "download again?"
+  let askTimer = null;
+  function askAgain(name) {
+    clearTimeout(askTimer);
+    askedAgain = name;
+    if (name) askTimer = setTimeout(() => { askedAgain = ''; drawn(); }, 5000);
+  }
+  let problem = { name: '', text: '' }; // why the last download of a work failed
+  const busyCovers = new Set(); // works whose cover is being saved, also across redraws
+  let openCopyMenu = null; // { name: the work it is about, close, late: a redraw is waiting for it }
 
   const PANEL_COLLAPSED_KEY = 'page_panel_collapsed';
   let panelCollapsed = false;
@@ -2424,6 +2644,9 @@
     copy: ["M7.5 14.5C7.5 11.2002 7.5 9.55025 8.52513 8.52513C9.55025 7.5 11.2002 7.5 14.5 7.5C17.7998 7.5 19.4497 7.5 20.4749 8.52513C21.5 9.55025 21.5 11.2002 21.5 14.5C21.5 17.7998 21.5 19.4497 20.4749 20.4749C19.4497 21.5 17.7998 21.5 14.5 21.5C11.2002 21.5 9.55025 21.5 8.52513 20.4749C7.5 19.4497 7.5 17.7998 7.5 14.5Z", "M7.5 16.5C6.10355 16.5 5.40533 16.5 4.84402 16.3036C3.83866 15.9518 3.0482 15.1613 2.69641 14.156C2.5 13.5947 2.5 12.8964 2.5 11.5V9.5C2.5 6.20017 2.5 4.55025 3.52513 3.52513C4.55025 2.5 6.20017 2.5 9.5 2.5H11.5C12.8964 2.5 13.5947 2.5 14.156 2.69641C15.1613 3.0482 15.9518 3.83866 16.3036 4.84402C16.5 5.40533 16.5 6.10355 16.5 7.5"],
     link: ["M10 13.229C10.1416 13.4609 10.3097 13.6804 10.5042 13.8828C11.7117 15.1395 13.5522 15.336 14.9576 14.4722C15.218 14.3121 15.4634 14.1157 15.6872 13.8828L18.9266 10.5114C20.3578 9.02184 20.3578 6.60676 18.9266 5.11718C17.4953 3.6276 15.1748 3.62761 13.7435 5.11718L13.03 5.85978", "M10.9703 18.14L10.2565 18.8828C8.82526 20.3724 6.50471 20.3724 5.07345 18.8828C3.64218 17.3932 3.64218 14.9782 5.07345 13.4886L8.31287 10.1172C9.74413 8.62761 12.0647 8.6276 13.4959 10.1172C13.6904 10.3195 13.8584 10.539 14 10.7708"],
     tick: ["M5 14L8.5 17.5L19 6.5"],
+    table: ["M3 6.5C3 5.1 4.1 4 5.5 4H18.5C19.9 4 21 5.1 21 6.5V17.5C21 18.9 19.9 20 18.5 20H5.5C4.1 20 3 18.9 3 17.5Z", "M3 9.5H21M3 14.75H21M9.5 9.5V20"],
+    picture: ["M3 6.5C3 5.1 4.1 4 5.5 4H18.5C19.9 4 21 5.1 21 6.5V17.5C21 18.9 19.9 20 18.5 20H5.5C4.1 20 3 18.9 3 17.5Z", "M3.5 16.5L8 12L15 19.5M13.5 15.5L16 13L20.5 17.5", "M15.5 8.5H15.51"],
+    folder: ["M3 18V6.5C3 5.1 4.1 4 5.5 4H8.6C9.4 4 10.1 4.4 10.6 5L12 7H18.5C19.9 7 21 8.1 21 9.5V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18Z"],
     alert: ["M12 8V12", "M12.125 15.75H12M12.25 15.75C12.25 15.8881 12.1381 16 12 16C11.8619 16 11.75 15.8881 11.75 15.75C11.75 15.6119 11.8619 15.5 12 15.5C12.1381 15.5 12.25 15.6119 12.25 15.75Z", "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12Z"],
     close: ["M18.9991 19L5 5.00098", "M19 5L5.00092 18.999"],
     minimize: ["M19.002 12L5.00001 12"],
@@ -2449,22 +2672,33 @@
     xiaohongshu: ['#e0203b', '#ffffff', '#ff8190', '#c2142d'],
     x: ['#1d9bf0', '#04121d', '#6cbcf5', '#0b6bb3']
   };
+  const PLATFORM_NAMES = { douyin: '抖音', kuaishou: '快手', xiaohongshu: '小红书', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', x: 'X' };
+  const MAX_COLLECTED = 500; // as in tracecut/background/service-worker.js
+  // Records made before captions were kept hold the page's title, which may be nothing but the site's name.
+  function collectedName(item) {
+    const title = FBIGParser.meaningfulTitle(item.title);
+    if (title) return title;
+    const id = FBIGParser.extractTargetId(item.url);
+    return [tr(PLATFORM_NAMES[item.platform] || ''), id || String(item.url).replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '')].filter(Boolean).join(' ');
+  }
   const PANEL_CSS = `
     :host { all: initial; }
     *, ::before, ::after { box-sizing: border-box; }
     .panel {
       --bg: #ffffff; --card: #f7f9f9; --well: #ffffff; --track: #eff3f4; --line: #dfe5e8; --ink: #0f1419; --dim: #536471;
-      --hover: rgba(15, 20, 25, .07); --ok: #1f8f50; --bad: #c93226; --pace: #c2410c;
-      width: 336px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow: hidden auto; scrollbar-width: none;
+      --hover: rgba(15, 20, 25, .07); --ok: #1f8f50; --bad: #c93226; --pace: #a8380a; --low: #0b5c99; --ask: #fdf1d8; --ask-ink: #6f4300; --ask-line: #dcae55;
+      width: 336px; max-width: calc(100vw - 24px); max-height: calc(100vh - 40px); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--dim) 55%, transparent) transparent;
       border: 1px solid var(--line); border-radius: 20px; color: var(--ink); background: var(--bg);
       box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .35);
-      font: 14px/1.5 Geist, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+      font: 14px/1.5 "Captae Geist", Geist, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
     }
     .panel.dark {
       --bg: #16181c; --card: #1f2226; --well: #16181c; --track: #202327; --line: #2f3336; --ink: #e7e9ea; --dim: #8b98a5;
-      --hover: rgba(231, 233, 234, .1); --ok: #3ccf82; --bad: #ff7a70; --pace: #ff9a4d; color-scheme: dark;
+      --hover: rgba(231, 233, 234, .1); --ok: #3ccf82; --bad: #ff7a70; --pace: #ff9a4d; --low: #6cbcf5; --ask: #33260c; --ask-ink: #ffd68c; --ask-line: #7d5d20; color-scheme: dark;
     }
     .appearing { animation: rise 220ms cubic-bezier(.23, 1, .32, 1); }
+    @keyframes fade { from { opacity: 0; } }
+    .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
     p, dl, dd, h3, ul { margin: 0; padding: 0; }
     svg { display: block; flex: none; }
@@ -2472,6 +2706,9 @@
       transition: background-color 120ms ease, color 120ms ease, transform 160ms cubic-bezier(.25, .46, .45, .94); }
     button:active:not(:disabled) { transform: scale(.97); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    /* On a filled button the accent is lost in the fill: the ring takes the colour of the text. */
+    .capture-btn:focus-visible, .tab[aria-selected="true"]:focus-visible { outline-color: var(--on-fill); outline-offset: -4px; }
+    .toggle input:focus-visible { outline-offset: 2px; }
     header { display: flex; align-items: center; gap: 8px; padding: 12px 8px 8px 16px; cursor: grab; user-select: none; touch-action: none; }
     header:active { cursor: grabbing; }
     header button { cursor: pointer; }
@@ -2489,27 +2726,45 @@
     .toggle input::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 150ms ease; }
     .toggle input:checked { background: var(--fill); }
     .toggle input:checked::after { transform: translateX(15px); }
-    .text-btn { display: block; width: 100%; padding: 9px 0; border-top: 1px solid var(--line); text-align: left; color: var(--dim); }
+    .text-btn { display: block; width: 100%; padding: 9px 0; border-top: 1px solid var(--line); text-align: left; white-space: normal; color: var(--dim); }
     .text-btn:hover { color: var(--ink); }
     .quick-row { display: flex; padding: 0 8px 8px; }
-    .quick { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 10px; font-size: 13.5px; color: var(--dim); }
+    .quick { position: relative; display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 10px; font-size: 13.5px; color: var(--dim); }
     .quick + .quick::before { content: ""; position: absolute; left: 0; width: 1px; height: 14px; background: var(--line); }
-    .quick:hover { color: var(--ink); background: var(--hover); }
+    .copy-box { position: relative; display: flex; flex: 1 1 auto; }
+    .copy-box + .quick::before { content: ""; position: absolute; left: 0; width: 1px; height: 14px; background: var(--line); }
+    .menu { position: absolute; top: calc(100% + 4px); left: 8px; z-index: 3; min-width: 176px; max-width: 288px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: 0 12px 32px -10px rgba(0, 0, 0, .35); }
+    .menu-item { display: block; width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px; font-size: 14px; text-align: left; white-space: normal; }
+    .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover); }
+    .menu-item:disabled { color: var(--dim); cursor: default; }
+    .quick:hover, .quick[aria-expanded="true"] { color: var(--ink); background: var(--hover); }
     .quick[data-state="done"] { color: var(--ok); }
     .quick[data-state="failed"] { color: var(--bad); }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 0 14px; padding: 3px; border-radius: 13px; background: var(--track); }
-    .tab { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--dim); }
+    .tabs { display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); gap: 3px; margin: 0 14px; padding: 3px; border-radius: 13px; background: var(--track); }
+    .tab { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 6px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--dim); }
     .tab:hover { color: var(--ink); }
     .tab[aria-selected="true"] { color: var(--on-fill); background: var(--fill); }
     .card { padding: 14px 16px 16px; }
     .about { display: flex; gap: 12px; }
     .cover { flex: none; width: 60px; height: 80px; border-radius: 10px; object-fit: cover; background: var(--track); }
     .facts { min-width: 0; flex: 1; align-self: center; }
+    .hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; margin-bottom: 12px; }
+    .hero b { font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+    .hero .unit { margin-right: 4px; font-size: 12.5px; color: var(--dim); }
+    .hero .pace, .hero .times { align-self: center; font-size: 13px; line-height: 22px; }
     .title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-bottom: 4px; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; color: var(--ink); }
-    .timecode { display: block; font-size: 18px; font-weight: 700; line-height: 1.35; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .link-btn { min-height: 24px; margin-left: auto; padding: 0 4px; border-radius: 6px; font-size: 12.5px; color: var(--accent); }
+    .link-btn:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+    .timecode { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.4; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
     h3 { font-size: 15px; font-weight: 700; }
+    .who { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+    .card > .handle { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .skeleton i { display: block; width: 44px; height: 12px; margin: 4px 0; border-radius: 4px; background: var(--track); }
+    .skeleton i.big { width: 62px; height: 17px; margin: 5px 0 6px; }
+    .skeleton i.line { width: 88%; margin: 9px 0; }
+    .skeleton i.short { width: 52%; }
     .since, .card > p { font-size: 13px; color: var(--dim); }
-    .since { display: flex; align-items: center; gap: 8px; }
+    .since { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
     .pace { padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 20px; color: var(--pace); background: color-mix(in srgb, var(--pace) 16%, transparent); }
     .author { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
     .author-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -2522,42 +2777,75 @@
     .author-line > .strong { font-weight: 600; color: var(--ink); }
     .author-line > a { color: var(--accent); }
     .times { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(128, 140, 150, .2); }
-    .times.is-high { color: #ff9a4d; background: rgba(247, 103, 7, .18); }
-    .times.is-low { color: #6cbcf5; background: rgba(29, 155, 240, .16); }
+    .times.is-high { color: var(--pace); background: color-mix(in srgb, var(--pace) 14%, transparent); }
+    .times.is-low { color: var(--low); background: color-mix(in srgb, var(--low) 14%, transparent); }
     .analysis { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 10px 14px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(128, 140, 150, .3); }
-    .analysis div { min-width: 0; }
-    .analysis dt { font-size: 12px; opacity: .7; }
+    .analysis div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+    dl.analysis div:nth-last-child(2) { grid-column-end: span 2; }
+    .analysis dt { font-size: 12px; line-height: 1.35; }
     .analysis dd { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .analysis small { grid-column: 1 / -1; font-size: 12px; opacity: .65; }
-    .author > .times { display: inline-block; margin-top: 8px; }
+    .analysis small { grid-column: 1 / -1; font-size: 12px; color: var(--dim); }
     .bio { margin-top: 6px; max-height: 132px; overflow-y: auto; font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
     .stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 14px; padding: 12px 0 2px; border-top: 1px solid var(--line); }
     .stats div { min-width: 0; padding-inline: 12px; }
     .stats div:first-child { padding-left: 0; }
     .stats div + div { border-left: 1px solid var(--line); }
-    dt { font-size: 12.5px; color: var(--dim); }
+    dt { overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--dim); }
     dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; line-height: 1.35; font-variant-numeric: tabular-nums; }
     .stats small { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
-    .deeds { display: flex; gap: 8px; margin-top: 14px; }
+    /* Stays in reach at the bottom edge when the author's details make the panel longer than the window. */
+    .deeds { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px -16px -16px; padding: 0 16px 16px; background: var(--bg); }
+    .deeds::before { content: ""; position: absolute; inset: -14px 0 100%; height: 14px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
+    .deeds .outline-btn { flex: 1 0 auto; }
+    .deeds.three { gap: 6px; }
+    .deeds .options { flex: 0 0 40px; padding: 0; }
+    .options span { display: none; }
+    .deeds.three .outline-btn { padding: 0 11px; }
+    .deeds.three [data-action="open"] svg { display: none; }
     .capture-btn, .outline-btn { display: flex; align-items: center; justify-content: center; gap: 3px; height: 40px; border-radius: 999px; font-size: 14px; font-weight: 700; }
-    .capture-btn { flex: 1; min-width: 0; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; color: var(--on-fill); font-variant-numeric: tabular-nums;
-      background: linear-gradient(to right, var(--fill) var(--done, 100%), color-mix(in srgb, var(--fill) 62%, #000) var(--done, 100%)); }
+    .capture-btn { flex: 1000 1 auto; min-width: 0; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; color: var(--on-fill); font-variant-numeric: tabular-nums;
+      background: linear-gradient(to right, var(--fill) var(--done, 100%), var(--rest) var(--done, 100%)); }
     .capture-btn:hover:not(:disabled) { filter: brightness(1.08); }
     .capture-btn:disabled { cursor: default; }
+    /* Downloaded already: an outline, so that a filled button always means there is something left to do. */
+    .capture-btn.done { border: 1px solid color-mix(in srgb, var(--ok) 55%, var(--line)); color: var(--ink); background: none; }
+    .capture-btn.done svg { color: var(--ok); }
+    /* Asking whether to download again: neither the filled first download nor the quiet "downloaded". */
+    .capture-btn.again { border: 1px solid var(--ask-line); color: var(--ask-ink); background: var(--ask); }
+    .capture-btn.again:focus-visible { outline-color: var(--ask-ink); }
+    .capture-btn.done:hover:not(:disabled) { filter: none; background: var(--hover); }
+    .capture-btn.done:focus-visible { outline-color: var(--accent); outline-offset: -2px; }
     .outline-btn { padding: 0 12px 0 16px; border: 1px solid var(--line); font-weight: 600; }
     .outline-btn:hover { background: var(--hover); }
+    .outline-btn:disabled { opacity: .55; cursor: default; }
     .card > .outline-btn { width: 100%; margin-top: 12px; }
     .list { margin-top: 10px; list-style: none; }
+    .list.first { margin-top: -6px; }
+    .list.first li:first-child { border-top: 0; }
     .list li { display: grid; padding: 8px 0; border-top: 1px solid var(--line); }
     .list a, .list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
     .list a:hover { text-decoration: underline; text-underline-offset: 3px; }
     .list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--dim); }
+    .file { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; border-radius: 6px; text-align: left; }
+    .file > span { flex: 1; min-width: 0; }
+    .file svg { color: var(--dim); }
+    .file:hover svg { color: var(--ink); }
+    .shows { cursor: pointer; }
+    .bad, .card > p.bad { color: var(--bad); }
+    .problem { display: flex; align-items: center; gap: 4px; flex: 1 0 100%; font-size: 13px; line-height: 1.45; color: var(--bad); }
+    .problem span { flex: 1; min-width: 0; max-height: 76px; overflow-y: auto; overflow-wrap: anywhere; }
+    .problem .icon-btn { width: 28px; height: 28px; }
     .empty { padding: 14px 0 4px; }
-    .collapsed { width: auto; border-radius: 999px; }
-    .mini { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px 0 12px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .collapsed { width: auto; max-width: min(336px, calc(100vw - 24px)); border-radius: 20px; }
+    .mini { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 38px; padding: 4px 14px 4px 11px; font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .mini b { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; }
+    .mini time { font-size: 12.5px; font-weight: 500; color: var(--dim); }
+    .mini-state { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 500; color: var(--dim); }
+    .mini .mini-state.done { color: var(--ok); }
+    .mini .mini-state svg { color: inherit; }
     .mini:hover { background: var(--hover); }
     .mini svg { color: var(--accent); }
-    @media (prefers-reduced-motion: reduce) { .appearing { animation: none; } button:active:not(:disabled) { transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .appearing { animation: fade 220ms ease; } .toggle input::after { transition: none; } button:active:not(:disabled) { transform: none; } }
   `;
 
   // Home feeds, searches and profiles: a work may be playing there, but the page itself is not about one.
@@ -2593,13 +2881,22 @@
     const subjectKey = site ? viewed && viewed !== viewer?.key ? viewed : viewer?.key || null : null;
     const subject = subjectKey ? authors.get(subjectKey) : null;
     const dark = isDarkPage();
-    const relative = result && `${FBIGParser.formatRelativeTime(new Date(result.unix * 1000))}发布`;
+    const relative = result && tr('{time}发布', { time: relativeTime(new Date(result.unix * 1000)) });
     // The page is scanned often; redraw only when something shown has changed, so that
     // feedback such as "copied" and the keyboard focus are not wiped out.
-    const fingerprint = JSON.stringify([activeKey, playLabel, site, subjectKey, subject, subject && analyseAuthor(subject), !subject && instagramPaused() && Math.ceil((instagramPausedUntil - Date.now()) / 60000), !subject && instagramPages.get(`/${subjectKey}/reels/`), !subject && facebookPages.get(subjectKey), panelEverywhere, relative, result?.dateTimeStr, result?.source, collectedCount,
-      autoCollectEnabled, panelCollapsed, dark, readAccount(FBIGParser.detectPlatform(location.href)), panelTab, panelSettings, panelLists, [...openAuthors], authorFor(String(result?.targetId || ''), result?.url), workStatsById.get(String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href))), result && getDownloadButtonLabel(result)]);
+    const shownId = result ? String(result.targetId || FBIGParser.extractTargetId(result.url || location.href) || '') : '';
+    const aiWork = shownId && globalThis.traceflowSendToAI && (Boolean(globalThis.traceflowWorkVideo?.(shownId)) ||
+      openedWork() === shownId && Boolean(playLabel || mediaCache.get(shownId)?.mediaType === 'video'));
+    const options = shownId && globalThis.traceflowHasOptions?.(shownId) || '';
+    const fingerprint = JSON.stringify([uiLanguage(), activeKey, playLabel, Boolean(aiWork), options, site, subjectKey, subject, subject && analyseAuthor(subject), !subject && instagramPaused() && Math.ceil((instagramPausedUntil - Date.now()) / 60000), !subject && instagramPages.get(`/${subjectKey}/reels/`), !subject && facebookPages.get(subjectKey), panelEverywhere, relative, result?.dateTimeStr, result?.source, collectedCount,
+      autoCollectEnabled, panelCollapsed, dark, readAccount(FBIGParser.detectPlatform(location.href)), panelTab, panelSettings, panelLists, [...openAuthors], authorFor(String(result?.targetId || ''), result?.url), workStatsById.get(String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href))), panelLists.downloads.map(isUnknown), result && getDownloadButtonLabel(result), downloadState(nameOfResult(result)), askedAgain, problem]);
     let host = document.getElementById(BADGE_ID);
     if (host?.dataset.shown === fingerprint) return;
+    // An open menu is not pulled away by numbers that come in; another work closes it.
+    if (openCopyMenu) {
+      if (host && openCopyMenu.name === nameOfResult(result)) { openCopyMenu.late = true; return; }
+      openCopyMenu.close(false);
+    }
     let shadow = host?.shadowRoot;
     const appearing = !host;
     if (!host) {
@@ -2610,8 +2907,16 @@
       document.body.appendChild(host);
     }
     host.dataset.shown = fingerprint;
+    if ((host.dataset.current || '') !== shownId) {
+      host.dataset.current = shownId;
+      globalThis.traceflowPanelMoved?.();
+    }
+    const work = result ? openedWork() : '';
+    if ((host.dataset.work || '') !== work) {
+      host.dataset.work = work;
+      if (supportsMetaPlayCounts) scheduleMetaCards();
+    }
     const focused = shadow.activeElement?.dataset.action;
-    shadow.replaceChildren();
 
     const make = (tag, className, text) => {
       const node = document.createElement(tag);
@@ -2633,22 +2938,70 @@
       }
       return node;
     };
-    const copyAction = (action, label, iconName, value) => {
-      const node = button(action, 'quick', label, iconName);
-      const text = node.lastChild;
-      node.addEventListener('click', async () => {
+    const copyMenu = (items) => {
+      const box = make('div', 'copy-box');
+      const opener = button('copy', 'quick', tr('复制'), 'copy');
+      opener.append(drawIcon('fold', 12));
+      opener.setAttribute('aria-haspopup', 'menu');
+      opener.setAttribute('aria-expanded', 'false');
+      let menu = null;
+      const outside = (event) => { if (!event.composedPath().includes(box)) close(false); };
+      const close = (back) => {
+        menu?.remove();
+        menu = null;
+        if (openCopyMenu?.late) setTimeout(drawn, 1500); // after "copied" has been seen
+        openCopyMenu = null;
+        opener.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', outside, true);
+        if (back) opener.focus();
+      };
+      const copy = async (value) => {
         const copied = await navigator.clipboard.writeText(value).then(() => true, () => false);
-        node.dataset.state = copied ? 'done' : 'failed';
-        node.firstChild.replaceWith(drawIcon(copied ? 'tick' : 'alert', 16));
-        text.textContent = copied ? '已复制' : '复制失败';
+        opener.dataset.state = copied ? 'done' : 'failed';
+        opener.firstChild.replaceWith(drawIcon(copied ? 'tick' : 'alert', 16));
+        opener.children[1].textContent = copied ? tr('已复制') : tr('复制失败');
+        say(opener.children[1].textContent);
         setTimeout(() => {
-          delete node.dataset.state;
-          node.firstChild.replaceWith(drawIcon(iconName, 16));
-          text.textContent = label;
+          delete opener.dataset.state;
+          opener.firstChild.replaceWith(drawIcon('copy', 16));
+          opener.children[1].textContent = tr('复制');
         }, 1400);
+      };
+      opener.addEventListener('click', () => {
+        if (menu) { close(false); return; }
+        menu = make('div', 'menu');
+        menu.setAttribute('role', 'menu');
+        for (const [action, label, read] of items) {
+          const item = button(action, 'menu-item', label);
+          item.setAttribute('role', 'menuitem');
+          item.disabled = !read();
+          item.addEventListener('click', () => { const value = read(); close(true); copy(value); });
+          menu.append(item);
+        }
+        box.append(menu);
+        opener.setAttribute('aria-expanded', 'true');
+        document.addEventListener('pointerdown', outside, true);
+        openCopyMenu = { name: nameOfResult(result), close };
+        menu.querySelector('button:not(:disabled)')?.focus();
       });
-      return node;
+      box.addEventListener('keydown', (event) => {
+        if (!menu) return;
+        const able = [...menu.querySelectorAll('button:not(:disabled)')];
+        const at = able.indexOf(shadow.activeElement);
+        const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: able.length - 1 }[event.key];
+        if (event.key === 'Tab') { close(false); return; }
+        if (event.key !== 'Escape' && next === undefined) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') close(true); else able[(next + able.length) % able.length]?.focus();
+      });
+      box.append(opener);
+      return box;
     };
+    // Kept outside the panel's redraws, so that what is said is not lost with them.
+    const said = shadow.querySelector('.said') || make('p', 'said');
+    said.setAttribute('role', 'status');
+    const say = (text) => { said.textContent = text; };
     const setCollapsed = (value) => {
       panelCollapsed = value;
       if (!chrome.runtime?.id) { showStalePanel(); return; }
@@ -2660,41 +3013,53 @@
     const style = document.createElement('style');
     style.textContent = PANEL_CSS;
     const root = make('section', `panel${dark ? ' dark' : ''}${appearing ? ' appearing' : ''}${panelCollapsed ? ' collapsed' : ''}`);
-    root.setAttribute('aria-label', '溯光：当前作品');
+    root.setAttribute('aria-label', tr('溯光：当前作品'));
     const [fill, onFill, accentDark, accentLight] = PLATFORM_COLORS[FBIGParser.detectPlatform(location.href)] || PLATFORM_COLORS.x;
-    for (const [key, value] of Object.entries({ '--fill': fill, '--on-fill': onFill, '--accent': dark ? accentDark : accentLight })) root.style.setProperty(key, value);
+    for (const [key, value] of Object.entries({ '--fill': fill, '--on-fill': onFill, '--accent': dark ? accentDark : accentLight, '--rest': `color-mix(in srgb, ${fill} 62%, ${onFill === '#ffffff' ? '#000' : '#fff'})` })) root.style.setProperty(key, value);
+    for (const old of [...shadow.children]) if (old !== said) old.remove();
     shadow.append(style, root);
+    if (!said.isConnected) shadow.append(said);
 
+    const workId = String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href));
     if (panelCollapsed) {
-      const open = button('expand', 'mini', result?.dateTimeStr || playLabel || viewer?.name || '溯光', 'expand', 14);
-      open.title = '展开溯光面板';
+      const open = button('expand', 'mini', result ? '' : playLabel || viewer?.name || tr('溯光'), 'expand', 14);
+      if (result) {
+        const [plays, name] = [playsOf(workId), nameOfResult(result)];
+        const state = downloadState(name);
+        const lost = !state && downloadRecords.some((record) => isUnknown(record) && nameOfRecord(record) === name);
+        const status = make('span', `mini-state ${state}`, state === 'running' ? tr('下载中') : state === 'done' ? askedAgain === name ? tr('再次下载？') : tr('已下载') : lost ? '' : tr('未下载'));
+        if (state === 'done') status.prepend(drawIcon('tick', 13));
+        open.lastChild.replaceWith(...(plays == null ? [] : [make('b', '', typeof plays === 'number' ? compactNumber.format(plays) : String(plays))]), make('time', '', result.dateTimeStr), ...(status.textContent ? [status] : []));
+        if (plays != null) open.children[1].prepend(drawIcon('play', 13));
+      }
+      open.title = tr('展开溯光面板');
       open.addEventListener('click', () => setCollapsed(false));
       root.append(open);
       placePanel();
+      if (focused === 'expand') open.focus({ preventScroll: true });
       return;
     }
 
     const platformId = FBIGParser.detectPlatform(location.href);
-    const platform = { douyin: '抖音', kuaishou: '快手', xiaohongshu: '小红书', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', x: 'X' }[platformId];
+    const platform = { ...PLATFORM_NAMES, douyin: tr('抖音'), kuaishou: tr('快手'), xiaohongshu: tr('小红书') }[platformId];
     const redraw = () => renderBadge(result);
-    const workId = String(result?.targetId || FBIGParser.extractTargetId(result?.url || location.href));
 
     // Account, platform, settings, minimise.
     const head = make('header');
     const me = readAccount(platformId);
-    const avatar = make('span', 'avatar', [...new Intl.Segmenter().segment(me?.name || '溯')][0].segment.toUpperCase());
+    const avatar = make('span', 'avatar', [...new Intl.Segmenter().segment(me?.name || tr('溯光'))][0].segment.toUpperCase());
     if (me?.avatar) {
       avatar.append(panelPicture(me.avatar, 'photo'));
     }
-    const name = make('b', '', me?.name || '溯光');
-    name.title = me ? `当前网页登录的账号：${me.name}` : '溯光 TraceFlow';
-    const settingsBtn = button('settings', 'icon-btn', '设置', 'settings', 18);
+    const name = make('b', '', me?.name || tr('溯光'));
+    name.title = me ? tr('当前网页登录的账号：{name}', { name: me.name }) : 'TraceFlow';
+    const settingsBtn = button('settings', 'icon-btn', tr('设置'), 'settings', 18);
     settingsBtn.setAttribute('aria-expanded', String(panelSettings));
     settingsBtn.addEventListener('click', () => { panelSettings = !panelSettings; redraw(); });
-    const minimizeBtn = button('minimize', 'icon-btn', '收起', 'minimize', 18);
+    const minimizeBtn = button('minimize', 'icon-btn', tr('收起'), 'minimize', 18);
     minimizeBtn.addEventListener('click', () => setCollapsed(true));
     head.append(avatar, name, make('span', 'chip', platform), settingsBtn, minimizeBtn);
-    head.title = '按住拖动，双击回到右下角';
+    head.title = tr('按住拖动，双击回到右下角');
     dragPanel(head);
     root.append(head);
 
@@ -2707,12 +3072,13 @@
       input.setAttribute('role', 'switch');
       input.checked = autoCollectEnabled;
       input.addEventListener('change', () => chrome.storage?.local?.set({ [AUTO_COLLECT_KEY]: input.checked }).catch(() => {}));
-      toggle.append(make('span', '', '自动采集浏览过的作品'), input);
-      const hide = button('close', 'text-btn', site ? '这个页面先不显示面板' : '这条作品不再显示面板');
+      toggle.append(make('span', '', tr('自动采集浏览过的作品')), input);
+      const hide = button('close', 'text-btn', site ? tr('这个页面先不显示面板') : tr('这条作品不再显示面板'));
       hide.addEventListener('click', () => {
         dismissedForUrl = activeKey;
         panelSettings = false;
         removeBadge();
+        if (supportsMetaPlayCounts) scheduleMetaCards();
       });
       const everywhere = make('label', 'toggle');
       const all = make('input');
@@ -2725,36 +3091,48 @@
         chrome.storage?.local?.set({ [PANEL_EVERYWHERE_KEY]: all.checked }).catch(() => {});
         redraw();
       });
-      everywhere.append(make('span', '', '在首页和个人主页也显示'), all);
+      everywhere.append(make('span', '', tr('在首页和个人主页也显示')), all);
       box.append(toggle, everywhere, hide);
       root.append(box);
     }
 
     // Quick actions.
     const quick = make('div', 'quick-row');
-    const aiBtn = button('ai', 'quick', 'AI 助手', 'ai');
+    const aiBtn = button('ai', 'quick', tr('打开 AI'), 'ai');
     aiBtn.addEventListener('click', async () => {
       const reply = await chrome.runtime.sendMessage({ t: 'open', target: { page: 'agent' } }).catch(() => null);
       if (reply?.ok) return;
-      aiBtn.lastChild.textContent = '应用未打开';
-      setTimeout(() => { aiBtn.lastChild.textContent = 'AI 助手'; }, 1800);
+      aiBtn.lastChild.textContent = tr('应用未打开');
+      setTimeout(() => { aiBtn.lastChild.textContent = tr('打开 AI'); }, 1800);
     });
-    if (result) quick.append(copyAction('copy-time', '复制时间', 'copy', result.dateTimeStr));
-    quick.append(copyAction('copy-link', '复制链接', 'link', FBIGParser.savedUrl(result?.url || location.href)), aiBtn);
+    const counts = workStatsById.get(workId) || {};
+    const plays = playsOf(workId);
+    // One place for everything that can be copied. What it copies is read when it is chosen.
+    const copies = [
+      ...(result ? [['copy-time', tr('复制时间'), () => result.dateTimeStr]] : []),
+      ['copy-link', tr('复制链接'), () => FBIGParser.savedUrl(result?.url || location.href)],
+      ...(result ? [['copy-caption', tr('复制文案'), () => counts.caption || counts.title || ''],
+        // One row for a spreadsheet: time, author, plays, likes, comments, link.
+        ['copy-row', tr('复制一行数据'), () => [result.dateTimeStr, authorName(workId, result.url), plays, counts.likes, counts.comments, FBIGParser.savedUrl(result.url || location.href)]
+          .map((value) => String(value ?? '').replace(/\s+/g, ' ').trim()).join('\t')]] : [])
+    ];
+    quick.append(copyMenu(copies), aiBtn);
     root.append(quick);
 
     // Three views, one filled tab.
     const tabs = make('div', 'tabs');
     tabs.setAttribute('role', 'tablist');
-    const TABS = [['work', '数据', 'chart'], ['collected', collectedCount ? `采集 ${collectedCount > 999 ? '999+' : collectedCount}` : '采集', 'collect'], ['downloads', '下载', 'download']];
+    const TABS = [['work', tr('数据§面板标签页'), 'chart'], ['collected', collectedCount ? tr('采集 {count}§面板标签页', { count: collectedCount > 999 ? '999+' : collectedCount }) : tr('采集§面板标签页'), 'collect'], ['downloads', tr('下载§面板标签页'), 'download']];
     TABS.forEach(([id, label, iconName], index) => {
       const tab = button(`tab-${id}`, 'tab', label, iconName, 15);
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(panelTab === id));
+      tab.id = `tab-${id}`;
+      tab.setAttribute('aria-controls', 'view');
       tab.tabIndex = panelTab === id ? 0 : -1;
-      const show = async (next) => {
+      const show = (next) => {
         panelTab = next;
-        if (next !== 'work') await loadPanelLists();
+        askAgain('');
         redraw();
         document.getElementById(BADGE_ID)?.shadowRoot.querySelector(`[data-action="tab-${next}"]`)?.focus();
       };
@@ -2770,31 +3148,70 @@
     });
     root.append(tabs);
 
-    const openBtn = button('open', 'outline-btn', '打开工作台');
+    const openBtn = button('open', 'outline-btn', tr('打开工作台'));
     openBtn.append(drawIcon('next', 15));
-    openBtn.addEventListener('click', () => chrome.runtime.sendMessage({ t: 'tracecut-open' }).catch(() => {}));
+    // From the notice that the list is full, straight to that list.
+    openBtn.addEventListener('click', () => chrome.runtime.sendMessage({ t: 'tracecut-open', ...(panelTab === 'collected' && collectedCount >= MAX_COLLECTED ? { tab: 'collected' } : {}) }).catch(() => {}));
+    // The outline of a profile while it is being read, so that the panel does not double in height afterwards.
+    const skeleton = () => {
+      const box = make('div', 'skeleton');
+      box.setAttribute('aria-hidden', 'true');
+      const cells = (className, count) => {
+        const grid = make('div', className);
+        for (let index = 0; index < count; index++) { const cell = make('div'); cell.append(make('i'), make('i', 'big')); grid.append(cell); }
+        return grid;
+      };
+      box.append(cells('stats', 3), cells('analysis', 5), make('i', 'line'), make('i', 'line'), make('i', 'line short'));
+      return box;
+    };
     const card = make('div', 'card');
+    card.id = 'view';
+    card.setAttribute('role', 'tabpanel');
+    card.setAttribute('aria-labelledby', `tab-${panelTab}`);
     root.append(card);
     const restoreFocus = () => { placePanel(); if (focused) shadow.querySelector(`[data-action="${focused}"]`)?.focus(); };
 
     if (panelTab !== 'work') {
       const collected = panelTab === 'collected';
-      card.append(make('h3', '', collected ? '最近采集' : '最近下载'),
-        make('p', '', collected ? (autoCollectEnabled ? '浏览作品时自动记下时间和链接。' : '自动采集已暂停，可以在右上角设置里打开。') : '完成的下载会自动登记到素材库。'));
-      const list = make('ul', 'list');
+      const full = autoCollectEnabled && collectedCount >= MAX_COLLECTED;
+      const about =
+        make('p', collected && full ? 'bad' : '', collected ? full ? tr('采集已满（{count} 条），新看的作品不再记录。打开工作台，在「采集库」里导出或清空。', { count: MAX_COLLECTED }) : (autoCollectEnabled ? tr('浏览作品时自动记下时间和链接。') : tr('自动采集已暂停，可以在右上角设置里打开。')) : tr('完成的下载会自动登记到素材库。'));
+      // The tab says what this is. The words are for an empty list, or for when something needs saying.
+      if (!panelLists[panelTab].length || collected && (full || !autoCollectEnabled)) card.append(about);
+      if (collected && full) card.append(openBtn);
+      const list = make('ul', `list${card.childElementCount ? '' : ' first'}`);
       for (const item of panelLists[panelTab]) {
         const row = make('li');
         if (collected) {
-          const link = make('a', '', item.dateTimeStr);
+          const link = make('a', '', collectedName(item));
+          link.title = link.textContent;
           if (/^https?:/.test(item.url)) Object.assign(link, { href: item.url, target: '_blank', rel: 'noopener noreferrer' });
-          row.append(link, make('small', '', (item.title || item.url).replace(/^https?:\/\/(www\.)?/, '')));
+          row.append(link, make('small', '', [item.dateTimeStr, link.textContent.startsWith(tr(PLATFORM_NAMES[item.platform] || '')) ? '' : tr(PLATFORM_NAMES[item.platform] || '')].filter(Boolean).join(' · ')));
         } else {
-          const state = item.state === 'interrupted' ? '下载失败' : item.sync === 'imported' ? '已入素材库' : item.state === 'complete' ? '已保存' : item.state === 'erased' ? '浏览器记录已清除' : '下载中';
-          row.append(make('span', '', item.title || item.path?.split(/[\\/]/).pop() || '未命名下载'), make('small', '', state));
+          const gone = item.exists === false;
+          const state = item.state === 'interrupted' ? item.error === 'USER_CANCELED' ? tr('已取消') : tr('下载失败') : item.state === 'complete' && gone ? tr('本地文件已删除') : item.sync === 'imported' ? tr('已入素材库') : item.state === 'complete' ? tr('已保存') : item.state === 'erased' ? tr('浏览器记录已清除') : isUnknown(item) ? tr('状态未知') : tr('下载中');
+          const file = item.path?.split(/[\\/]/).pop() || '';
+          const name = item.title || file || tr('未命名下载');
+          const small = make('small', '', [state, item.title && !file.startsWith(item.title) ? file : ''].filter(Boolean).join(' · '));
+          const canShow = item.state === 'complete' && !gone && Number.isInteger(item.id);
+          const line = canShow ? button(`show-${item.id}`, 'file', name, 'folder', 16) : make('span', '', name);
+          line.title = canShow ? `${tr('在文件夹中显示')}\n${name}` : name;
+          if (canShow) {
+            line.append(line.firstChild);
+            row.className = 'shows';
+            row.addEventListener('click', async () => {
+              const reply = await chrome.runtime.sendMessage({ t: 'download-show', id: item.id }).catch(() => null);
+              if (reply?.ok) return;
+              small.textContent = tr('找不到文件，可能已移动或删除');
+              small.className = 'bad';
+              say(small.textContent);
+            });
+          }
+          row.append(line, small);
         }
         list.append(row);
       }
-      card.append(list.children.length ? list : make('p', 'empty', collected ? '还没有采集到作品。' : '还没有下载记录。'), openBtn);
+      card.append(list.children.length ? list : '', ...(collected && full ? [] : [openBtn]));
       restoreFocus();
       return;
     }
@@ -2803,20 +3220,27 @@
       const own = !viewed || viewed === viewer?.key;
       // Signed in, but the account's name has not been read yet.
       const known = viewer || instagramViewer;
-      card.append(make('h3', '', !known && !viewed ? (platformId === 'kuaishou' ? '在看快手' : '没有读到登录的账号') : own ? '我的账号' : '当前主页'));
+      // Someone else's profile says whose it is: the name, then the account.
+      const handle = own ? '' : String(subject?.handle || (/^(?:instagram|tiktok|x|facebook)$/.test(platformId) && !/^\d+$/.test(viewed || '') ? viewed : '') || '').replace(/^@+/, '');
+      const who = own ? '' : subject?.name || (handle && '@' + handle);
+      const heading = make('h3', who ? 'who' : '', !known && !viewed ? (platformId === 'kuaishou' ? tr('在看快手') : tr('没有读到登录的账号')) : own ? tr('我的账号') : who || tr('当前主页'));
+      heading.title = heading.textContent;
+      card.append(heading);
+      if (who && subject?.name && handle && handle !== subject.name) card.append(Object.assign(make('p', 'handle', '@' + handle), { title: '@' + handle }));
       if (platformId === 'xiaohongshu' && viewer?.key && subjectKey === viewer.key && subject?.followers == null) {
-        const go = make('a', 'outline-btn', '打开我的主页');
+        const go = make('a', 'outline-btn', tr('打开我的主页'));
         go.href = `https://www.xiaohongshu.com/user/profile/${viewer.key}`;
         go.append(drawIcon('next', 15));
         if (subject?.bio) card.append(make('p', 'bio', subject.bio));
-        card.append(make('p', '', '打开一次你的主页，这里就会显示粉丝、关注和获赞，以后都会记住。'), go);
+        card.append(make('p', '', tr('打开一次你的主页，这里就会显示粉丝、关注和获赞，以后都会记住。')), go);
         restoreFocus();
         return;
       }
       if (!subject) {
         const waiting = metaPlatform === 'instagram' && !instagramBlocked && subjectKey && instagramPages.get(`/${subjectKey}/reels/`) !== 'done' ||
           metaPlatform === 'facebook' && facebookPages.has(subjectKey) && facebookPages.get(subjectKey) !== 'done';
-        card.append(make('p', '', !known && !viewed ? (platformId === 'kuaishou' ? '快手网页不提供登录账号的信息。打开一个作品，这里会显示它的数据和下载按钮。' : '在这个网页登录后，这里会显示你的账号和数据。') : metaPlatform === 'instagram' && instagramPaused() ? `Instagram 暂时限制了读取，约 ${Math.max(1, Math.ceil((instagramPausedUntil - Date.now()) / 60000))} 分钟后自动重试。` : waiting ? '正在读取数据…' : '这个网页没有提供账号的粉丝数据。'), openBtn);
+        card.append(make('p', '', !known && !viewed ? (platformId === 'kuaishou' ? tr('快手网页不提供登录账号的信息。打开一个作品，这里会显示它的数据和下载按钮。') : tr('在这个网页登录后，这里会显示你的账号和数据。')) : metaPlatform === 'instagram' && instagramPaused() ? tr('Instagram 暂时限制了读取，约 {n} 分钟后自动重试。', { n: Math.max(1, Math.ceil((instagramPausedUntil - Date.now()) / 60000)) }) : waiting ? tr('正在读取数据…') : tr('这个网页没有提供账号的粉丝数据。')), ...(waiting && !instagramPaused() ? [skeleton()] : []), openBtn);
+        card.setAttribute('aria-busy', String(Boolean(waiting)));
         restoreFocus();
         return;
       }
@@ -2824,15 +3248,15 @@
       const total = (label, value) => {
         if (value == null) return;
         const cell = make('div');
-        const figure = make('dd', '', typeof value === 'number' ? (value >= 1e5 ? compactNumber : fullNumber).format(value) : value);
+        const figure = make('dd', '', typeof value === 'number' ? compactNumber.format(value) : value);
         figure.title = typeof value === 'number' ? fullNumber.format(value) : value;
         cell.append(make('dt', '', label), figure);
         totals.append(cell);
       };
-      total('粉丝', subject.followers);
-      total('关注', subject.following);
-      total('作品', subject.works);
-      total('获赞', subject.likes);
+      total(tr('粉丝'), subject.followers);
+      total(tr('关注§数据'), subject.following);
+      total(tr('作品§数据'), subject.works);
+      total(tr('获赞'), subject.likes);
       card.append(totals);
       const found = analyseAuthor(subject);
       if (found) card.append(analysisGrid(found));
@@ -2842,23 +3266,33 @@
       return;
     }
 
-    const counts = workStatsById.get(workId) || {};
-    const plays = playLabel ? metaPlayCounts.get(metaPlayAliases.get(workId) || workId)?.count : counts.plays;
     const stats = make('dl', 'stats');
     // Large numbers are shortened to fit; the exact one is in the tooltip.
-    const short = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
     const stat = (label, value, share) => {
       if (value == null) return;
       const cell = make('div');
-      const figure = make('dd', '', typeof value === 'number' ? (value >= 1e5 ? short.format(value) : metaPlayNumber.format(value)) : String(value));
-      figure.title = `${label} ${typeof value === 'number' ? metaPlayNumber.format(value) : value}`;
+      const figure = make('dd', '', typeof value === 'number' ? (value >= 1e5 ? compactNumber.format(value) : fullNumber.format(value)) : String(value));
+      figure.title = `${label} ${typeof value === 'number' ? fullNumber.format(value) : value}`;
       cell.append(make('dt', '', label), figure);
       if (typeof share === 'number' && share > 0 && typeof plays === 'number' && plays > 0) cell.append(make('small', '', `${(share / plays * 100).toFixed(share / plays < 0.1 ? 1 : 0)}%`));
       stats.append(cell);
     };
-    stat(platformId === 'x' ? '浏览' : '播放', plays);
-    stat('点赞', counts.likes, counts.likes);
-    stat('评论', counts.comments, counts.comments);
+    stat(tr('点赞'), counts.likes, counts.likes);
+    stat(tr('评论'), counts.comments, counts.comments);
+    // First what the work is doing: plays, plays an hour, and how that compares with this author's usual work.
+    const author = result && authorFor(workId, result.url);
+    const hero = make('div', 'hero');
+    if (plays != null) {
+      const figure = make('b', '', typeof plays === 'number' ? compactNumber.format(plays) : String(plays));
+      const label = platformId === 'x' ? tr('浏览§数据') : tr('播放§数据');
+      figure.title = `${label} ${typeof plays === 'number' ? fullNumber.format(plays) : plays}`;
+      hero.append(figure, make('span', 'unit', label));
+      const rate = result && (idCache.has(workId) || platformId !== 'instagram') ? hourlyPlays(workId, result.unix) : '';
+      if (rate) hero.append(Object.assign(make('span', 'pace', rate), { title: tr('发布以来平均每小时的播放量') }));
+      const times = author && analyseAuthor(author, workId)?.times;
+      if (times != null) hero.append(timesLabel(times));
+      card.append(hero);
+    }
     if (!result) {
       card.append(stats, openBtn);
       restoreFocus();
@@ -2878,13 +3312,38 @@
     }
     const dateLine = make('time', 'timecode', result.dateTimeStr);
     dateLine.dateTime = result.dateTimeStr.replace(' ', 'T');
-    dateLine.title = `时间来源：${result.source}`;
-    const rate = idCache.has(workId) || platformId !== 'instagram' ? hourlyPlays(workId, result.unix) : '';
+    dateLine.title = tr('时间来源：{source}', { source: localize(result.source) });
     const since = make('p', 'since', relative);
-    if (rate) {
-      const pace = make('span', 'pace', rate);
-      pace.title = '发布以来平均每小时的播放量';
-      since.append(pace);
+    // The other sites' pictures are not among the addresses the download message accepts.
+    if (counts.cover && ['instagram', 'facebook', 'tiktok', 'x'].includes(platformId)) {
+      const coverBtn = button('cover', 'link-btn', tr('下载封面'));
+      const work = nameOfResult(result) || workId;
+      const now = () => document.getElementById(BADGE_ID)?.shadowRoot.querySelector(`[data-action="cover"][data-work="${CSS.escape(work)}"]`);
+      coverBtn.dataset.work = work;
+      coverBtn.disabled = busyCovers.has(work);
+      coverBtn.addEventListener('click', async () => {
+        if (busyCovers.has(work)) return;
+        busyCovers.add(work);
+        coverBtn.disabled = true;
+        const extension = FBIGParser.imageUrlExtension(counts.cover) || 'jpg';
+        const prefix = { instagram: 'ig', facebook: 'fb', tiktok: 'tk', x: 'x' }[platformId];
+        // No page address with it: a cover does not make the work count as downloaded.
+        const reply = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_VIDEO', url: counts.cover, title: captionOf(result), filename: `${prefix}-${result.ymd}-${workId}-cover.${extension}` }).catch(() => null);
+        const reason = localize(reply?.label || reply?.error) || tr('下载失败');
+        // The button that is there now, if the same work is still shown.
+        const shown = now();
+        if (shown) {
+          shown.lastChild.textContent = reply?.ok ? tr('已保存') : tr('下载失败');
+          shown.title = reply?.ok ? '' : reason;
+          say(reply?.ok ? tr('已保存') : reason);
+        }
+        setTimeout(() => {
+          busyCovers.delete(work);
+          const later = now();
+          if (later) { later.disabled = false; later.lastChild.textContent = tr('下载封面'); }
+        }, 1800);
+      });
+      since.append(coverBtn);
     }
     facts.append(dateLine, since);
     about.append(facts);
@@ -2892,40 +3351,62 @@
     const dlBtn = document.createElement('button');
     dlBtn.type = 'button';
     dlBtn.className = 'capture-btn';
-    dlBtn.textContent = getDownloadButtonLabel(result);
+    const openName = nameOfResult(result);
+    const state = downloadState(openName);
+    dlBtn.textContent = state === 'running' ? tr('下载中') : state === 'done' ? askedAgain === openName ? tr('再次下载？') : tr('已下载') : options === 'images' && getDownloadButtonLabel(result) === tr('下载原片') ? tr('下载图文') : getDownloadButtonLabel(result);
+    dlBtn.disabled = isDownloading || state === 'running'; // one at a time, also in a panel that was drawn anew
+    if (state === 'done') { dlBtn.classList.add(askedAgain === openName ? 'again' : 'done'); dlBtn.prepend(drawIcon('tick', 15)); }
     dlBtn.addEventListener('click', async () => {
+      if (isDownloading) return;
+      // Downloaded before: the first click asks, the second one within five seconds downloads again.
+      if (state === 'done' && askedAgain !== openName) {
+        askAgain(openName);
+        redraw();
+        document.getElementById(BADGE_ID)?.shadowRoot.querySelector('[data-action="download"]')?.focus();
+        return;
+      }
+      askAgain('');
+      problem = { name: '', text: '' };
+      card.querySelector('.problem')?.remove();
+      dlBtn.classList.remove('done', 'again');
       isDownloading = true;
       pendingRender = null;
       dlBtn.disabled = true;
       dlBtn.textContent = '0%';
+      say(tr('正在下载'));
+      let spoken = 0;
       try {
         const outcome = await executePageDownload(result, (percent) => {
           dlBtn.textContent = percent + '%';
           dlBtn.style.setProperty('--done', `${percent}%`);
+          // Every quarter is enough to follow by ear.
+          if (percent < 100 && percent >= spoken + 25) { spoken = percent - percent % 25; say(`${spoken}%`); }
         });
         if (outcome?.ok) await sleep(200);
-        dlBtn.textContent = outcome?.label || (outcome?.ok ? '已保存' : '失败');
+        if (outcome?.ok && openName) { savedHere.set(openName, Date.now()); countDone(); }
+        const reason = localize(outcome?.ok || outcome?.label !== '失败' ? outcome?.label || outcome?.error : outcome.error || outcome.label);
+        dlBtn.textContent = outcome?.ok ? reason || tr('已保存') : tr('失败');
+        // The reason stays below the button until it is closed, tried again or another work is opened.
+        if (!outcome?.ok) problem = { name: openName, text: !reason || reason === tr('失败') ? tr('下载失败，请重试') : reason };
       } catch {
-        dlBtn.textContent = '失败';
+        dlBtn.textContent = tr('失败');
+        problem = { name: openName, text: tr('下载失败，请重试') };
       } finally {
         activeDownloadProgress = null;
       }
+      say(problem.text || dlBtn.textContent);
       setTimeout(() => {
         isDownloading = false;
-        dlBtn.textContent = getDownloadButtonLabel(result);
-        dlBtn.style.removeProperty('--done');
-        dlBtn.disabled = false;
-        if (pendingRender) {
-          const next = pendingRender.result;
-          pendingRender = null;
-          renderBadge(next);
-        }
+        const next = pendingRender ? pendingRender.result : lastResult;
+        pendingRender = null;
+        const host = document.getElementById(BADGE_ID);
+        if (host) host.dataset.shown = '';
+        renderBadge(next);
       }, 1800);
     });
 
     dlBtn.dataset.action = 'download';
     card.append(about);
-    const author = authorFor(workId, result.url);
     if (author) {
       const key = author.handle || author.name;
       const open = openAuthors.has(key);
@@ -2935,7 +3416,7 @@
       who.title = [author.name, author.handle].filter(Boolean).join(' ');
       top.append(who);
       if (author.bio || author.joined || author.place || analyseAuthor(author, workId)) {
-        const more = button('author', 'more', open ? '收起' : '展开');
+        const more = button('author', 'more', open ? tr('收起§作者资料') : tr('展开§作者资料'));
         more.append(drawIcon(open ? 'expand' : 'fold', 12));
         more.setAttribute('aria-expanded', String(open));
         more.addEventListener('click', () => { if (open) openAuthors.delete(key); else openAuthors.add(key); redraw(); });
@@ -2944,18 +3425,75 @@
       const line = open ? authorLine(author, true, 13) : authorLine({ followers: author.followers, following: author.following }, false, 13);
       box.append(top, ...(line.childElementCount ? [line] : []));
       const found = analyseAuthor(author, workId);
-      if (found?.times != null) box.append(timesLabel(found.times));
       if (open && author.bio) box.append(make('p', 'bio', author.bio));
       if (open && found) box.append(analysisGrid(found));
       card.append(box);
     }
     if (stats.children.length) card.append(stats);
     const deeds = make('div', 'deeds');
-    openBtn.firstChild.textContent = '工作台';
-    deeds.append(dlBtn, openBtn);
+    openBtn.firstChild.textContent = tr('工作台');
+    deeds.append(dlBtn);
+    if (options) {
+      const more = button('options', 'outline-btn options', '', 'fold', 16);
+      more.setAttribute('aria-label', tr('更多下载选项'));
+      more.title = tr('清晰度、只要声音、封面图');
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      more.dataset.work = workId;
+      const now = () => document.getElementById(BADGE_ID)?.shadowRoot.querySelector(`[data-action="options"][data-work="${CSS.escape(workId)}"]`);
+      more.addEventListener('click', (event) => globalThis.traceflowOpenOptions?.(workId, now, event.detail === 0));
+      deeds.append(more);
+    }
+    if (aiWork) {
+      const sendBtn = button('send-ai', 'outline-btn', tr('发给 AI'), 'ai', 15);
+      sendBtn.title = tr('让应用整理这个视频，放进剪贴板');
+      // The card with the steps can take a moment to come: the button answers at once.
+      sendBtn.addEventListener('click', async () => {
+        sendBtn.disabled = true;
+        say(tr('正在准备发给 AI'));
+        try { await globalThis.traceflowSendToAI(workId, counts.title); } finally { sendBtn.disabled = false; }
+      });
+      deeds.classList.add('three');
+      deeds.append(sendBtn);
+    }
+    deeds.append(openBtn);
+    if (problem.text && problem.name === openName) {
+      const note = make('p', 'problem');
+      const close = button('close-problem', 'icon-btn', tr('关闭'), 'close', 14);
+      close.addEventListener('click', () => { problem = { name: '', text: '' }; redraw(); });
+      note.append(make('span', '', problem.text), close);
+      deeds.append(note);
+    }
     card.append(deeds);
     restoreFocus();
   }
+
+  // The last result, unless another work has been opened since and has not been read yet.
+  function currentResult() {
+    const platform = FBIGParser.detectPlatform(location.href);
+    const active = {
+      tiktok: () => detectActiveTikTokContext()?.id === (lastTikTokId ?? undefined),
+      douyin: () => detectActiveDouyinContext()?.id === (lastDouyinId ?? undefined),
+      kuaishou: () => detectActiveKuaishouContext()?.id === (lastKuaishouId ?? undefined),
+      x: () => detectActiveXContext()?.id === (lastXId ?? undefined)
+    }[platform];
+    return location.href === lastUrl && (!active || active()) && (detectActiveMetaContext()?.id || null) === lastMetaId ? lastResult : null;
+  }
+
+  // The language is known, or was changed: write everything that is on the page again.
+  globalThis.traceflowDark = isDarkPage;
+  // What the cards of extension/content.js call a work in a feed, where the tab only names the site.
+  globalThis.traceflowWorkName = (id) => {
+    const stats = workStatsById.get(String(id));
+    return FBIGParser.meaningfulTitle(stats?.title || stats?.caption || '').slice(0, 200) || authorName(String(id));
+  };
+  globalThis.traceflowTextChanged = () => {
+    if (!chrome.runtime?.id) return;
+    for (const badge of document.querySelectorAll('.traceflow-work-meta')) { delete badge.dataset.metadata; delete badge.dataset.shown; }
+    if (supportsMetaPlayCounts) scheduleMetaCards();
+    if (PLATFORM_CARDS) schedulePlatformCards();
+    if (document.getElementById(BADGE_ID)) renderBadge(lastResult);
+  };
 
   function runScan() {
     const currentPlatform = FBIGParser.detectPlatform(location.href);
@@ -2992,6 +3530,9 @@
       lastMetaId = currentMetaId;
       dismissedForUrl = null;
       lastResult = null;
+      pendingRender = null;
+      askAgain('');
+      problem = { name: '', text: '' };
     }
 
     const res = extractForCurrentUrl();
@@ -3126,7 +3667,7 @@
       return true;
     }
     if (message?.type === 'GET_PAGE_DATE') {
-      const res = extractForCurrentUrl() || lastResult;
+      const res = extractForCurrentUrl() || currentResult();
       const targetId = res?.targetId || FBIGParser.extractTargetId(location.href);
       const cachedMedia = targetId ? mediaCache.get(String(targetId)) : null;
       const enriched = res
@@ -3134,7 +3675,8 @@
             ...res,
             mediaType: cachedMedia?.mediaType || res.mediaType || 'video',
             videoUrl: res.videoUrl || cachedMedia?.videoUrl || null,
-            imageUrls: res.imageUrls || cachedMedia?.imageUrls || null
+            imageUrls: res.imageUrls || cachedMedia?.imageUrls || null,
+            stats: { ...numbersOf(res), caption: workStatsById.get(String(targetId))?.caption || captionOf(res) }
           }
         : null;
       const activeWorkId = FBIGParser.detectPlatform(location.href) === 'tiktok' ? detectActiveTikTokContext()?.id : null;
@@ -3144,7 +3686,7 @@
 
     if (message?.type === 'TRIGGER_TAB_DOWNLOAD') {
       (async () => {
-        const res = extractForCurrentUrl() || lastResult;
+        const res = extractForCurrentUrl() || currentResult();
         if (!res) {
           sendResponse({ ok: false, label: '未找到源' });
           return;

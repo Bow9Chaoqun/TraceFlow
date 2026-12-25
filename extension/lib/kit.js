@@ -38,6 +38,8 @@ const ICONS = {
   // Clock01Icon
   clock: '<circle cx="12" cy="12" r="10" stroke="currentColor"/><path d="M12 8V12L14 14" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>',
   // RefreshIcon
+  folder: '<path d="M3 18V6.5C3 5.1 4.1 4 5.5 4H8.6C9.4 4 10.1 4.4 10.6 5L12 7H18.5C19.9 7 21 8.1 21 9.5V18C21 19.1 20.1 20 19 20H5C3.9 20 3 19.1 3 18Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>',
+  trash: '<path d="M4 6.5H20M9.5 6.5V4.8C9.5 4.1 10.1 3.5 10.8 3.5H13.2C13.9 3.5 14.5 4.1 14.5 4.8V6.5M6 6.5L6.8 18.6C6.9 19.7 7.8 20.5 8.8 20.5H15.2C16.2 20.5 17.1 19.7 17.2 18.6L18 6.5M10 11V16M14 11V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>',
   retry: '<path d="M20.0092 2V5.13219C20.0092 5.42605 19.6418 5.55908 19.4537 5.33333C17.6226 3.2875 14.9617 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>',
   // StopCircleIcon
   stop: '<circle cx="12" cy="12" r="10" stroke="currentColor"/><path d="M9.38886 15.1629C9.89331 15.5 10.5955 15.5 12 15.5C13.4045 15.5 14.1067 15.5 14.6111 15.1629C14.8295 15.017 15.017 14.8295 15.1629 14.6111C15.5 14.1067 15.5 13.4045 15.5 12C15.5 10.5955 15.5 9.89331 15.1629 9.38886C15.017 9.17048 14.8295 8.98298 14.6111 8.83706C14.1067 8.5 13.4045 8.5 12 8.5C10.5955 8.5 9.89331 8.5 9.38886 8.83706C9.17048 8.98298 8.98298 9.17048 8.83706 9.38886C8.5 9.89331 8.5 10.5955 8.5 12C8.5 13.4045 8.5 14.1067 8.83706 14.6111C8.98298 14.8295 9.17048 15.017 9.38886 15.1629Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>',

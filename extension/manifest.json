@@ -103,6 +103,7 @@
       "resources": [
         "lib/kit.js",
         "lib/i18n.js",
+        "lib/tracecut-text.js",
         "lib/xcard.js",
         "lib/article.js",
         "lib/zip.js",
