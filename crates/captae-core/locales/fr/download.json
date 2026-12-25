@@ -362,5 +362,21 @@
   "没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）": "Données de connexion de {browser} introuvables : {browser} n’est pas installé, ou il est installé à un endroit où yt-dlp ne le trouve pas (version Flatpak ou Snap)",
   "{reason}。这次先不带它的登录状态再读一次": "{reason}. Nouvel essai, cette fois sans la connexion de ce navigateur",
   "抖音网页这次没给出视频信息，重新打开再试一次": "La page Douyin n’a pas fourni les infos de la vidéo cette fois. Nouvelle ouverture",
-  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Mis en pause pour relancer Captae et le mettre à jour. Le téléchargement reprendra à l’ouverture de la nouvelle version"
+  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Mis en pause pour relancer Captae et le mettre à jour. Le téléchargement reprendra à l’ouverture de la nouvelle version",
+  "开始时间不对": "L’heure de début n’est pas valide",
+  "从头下到尾就是整个视频，不用选一段": "Du début à la fin, c’est la vidéo entière : inutile de choisir une partie",
+  "{start}–结尾": "{start}–fin",
+  "录直播不能只下一段，录完以后可以在素材库里剪": "Impossible d’enregistrer seulement une partie d’un direct ; vous pourrez le rogner dans la Bibliothèque après l’enregistrement",
+  "只下 {range}": "Seulement {range}",
+  "开始时间 {start} 超过了视频的长度 {dur}": "Le début ({start}) dépasse la durée de la vidéo ({dur})",
+  "这是图片，没有时间段可选，整个下载": "C’est une image, il n’y a pas de partie à choisir : téléchargement complet",
+  "只下 {range} 这一段": "Seule la partie {range} est téléchargée",
+  "这个文件不知道有多长，没法截一段，整个保存": "Durée du fichier inconnue, impossible de le rogner : il est enregistré en entier",
+  "下载完了整个文件，正在截出 {range} 这一段": "Fichier téléchargé en entier, rognage de {range} en cours",
+  "结束时间超过了视频的长度，就是整个视频，整个下载": "La fin dépasse la durée de la vidéo : c'est la vidéo entière, elle est téléchargée en entier",
+  "截不出 {range} 这一段（{err}），整个保存": "Impossible de découper {range} ({err}) : le fichier est enregistré en entier",
+  "这段文字里有{n}个链接，一次给一个": {
+    "one": "Ce texte contient {n} lien. Donnez-les un par un",
+    "other": "Ce texte contient {n} liens. Donnez-les un par un"
+  }
 }

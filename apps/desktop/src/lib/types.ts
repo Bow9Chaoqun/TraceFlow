@@ -79,6 +79,8 @@ export type Job = {
   assetId?: number;
   libraryStatus?: "ready" | "missing" | "removed" | "untracked";
   fail?: Failure;
+  /** 只下一段（任务的 fmt 后面也写着「只下 1:23–4:56」） */
+  section?: Section;
   /** 播放列表 / 多视频帖子：停在 state=pause、phase=probe，等用户选条目 */
   choose?: boolean;
   entries?: Entry[];
@@ -172,7 +174,12 @@ export type AddRequest = {
   /** 浏览器插件带来的 cookies（chrome.cookies.getAll 的结果）和 User-Agent。只给这一次下载用，桌面端界面自己不用 */
   cookies?: unknown[];
   user_agent?: string | null;
+  /** 只下一段（issue #4） */
+  section?: Section | null;
 };
+
+/** 只下视频里的一段（秒）：end 不写就下到最后；precise 精确到帧（重新编码，慢） */
+export type Section = { start: number; end?: number | null; precise?: boolean };
 
 /** 后台任务（转换、字幕、剪辑、预设、安装语音识别）的进度 */
 export type TaskStatus = {

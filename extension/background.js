@@ -13,7 +13,7 @@ import { createBrowserWorkRunner } from './lib/download-recovery.js';
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
-import { classify, parseM3U8, pageSite, canonicalPage, fileName, isMediaLink, clock, estBytes } from './lib/sniff.js';
+import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 import { createCloner } from './lib/clone.js';
@@ -860,7 +860,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         await chrome.tabs.create({ url: r.url, index: sender.tab ? sender.tab.index + 1 : undefined, openerTabId: sender.tab ? sender.tab.id : undefined });
         return r;
       }
-      case 'copied': if (isMediaLink(m.text)) await native('copied', { url: String(m.text).trim() }, 5000).catch(() => {}); return {};
+      case 'copied': { const u = mediaLinkIn(m.text); if (u) await native('copied', { url: u }, 5000).catch(() => {}); return {}; }
       default: throw new Error('unknown ' + m.t);
     }
   })().then(v => reply({ ok: true, v }), e => reply({ ok: false, e: e.message, code: e.code, fail: e.fail, reason: e.reason, login: e.login }));

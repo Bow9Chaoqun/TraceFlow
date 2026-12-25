@@ -678,11 +678,37 @@ button {
 .cp-hint-row[data-tone="warn"] > svg {
   color: var(--warn);
 }
+.cp-hint-row[data-tone="ok"] > svg {
+  color: var(--ok);
+}
+/* 行里的「打开」「只下这一段」：跟在说明后面，说明太长时说明省略、它不缩 */
+.cp-hint-row .cp-link {
+  flex: none;
+  margin-left: 2px;
+}
 .cp-composer-bar .end {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: 4px;
+}
+/* 只下一段的小弹层（Composer 的 SectionPopover）：开始、结束并排，下面是精确剪切和按钮 */
+.cp-secpop form {
+  display: grid;
+  gap: 14px;
+}
+.cp-secpop-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cp-secpop-times input {
+  font-variant-numeric: tabular-nums;
+}
+.cp-secpop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 .cp-send {
   width: 30px;
@@ -2476,6 +2502,10 @@ button {
 }
 .cp-stats .cp-link {
   margin-left: auto;
+}
+/* 完成那一行有两个链接（在访达中显示、生成字幕）：一起靠右，中间正常间距 */
+.cp-stats .cp-link + .cp-link {
+  margin-left: 4px;
 }
 /* 行窄的时候，进度那一行按项换行，不把一项拆成两行 */
 .cp-stats {

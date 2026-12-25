@@ -816,6 +816,10 @@ export function createMock() {
         : req.quality
           ? `${req.format || "MP4"} · ${req.quality}`
           : `${req.format === "保持原格式" ? "原格式" : req.format || "MP4"} · 最清晰`;
+      // 只下一段：和真后端一样写在 fmt 后面（「MP4 · 最清晰 · 只下 1:23–4:56」）
+      const sec = req.section ?? undefined;
+      const clk = (x: number) => (x < 0.5 ? "0:00" : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`);
+      const fmtSec = sec ? `${fmt} · 只下 ${clk(sec.start)}–${sec.end != null ? clk(sec.end) : "结尾"}` : fmt;
       const j = job({
         id,
         title: bare(req.url),
@@ -823,7 +827,8 @@ export function createMock() {
         phase: "probe",
         state: manual || running < state.settings.concurrency ? "run" : "queue",
         boost: manual,
-        fmt,
+        fmt: fmtSec,
+        section: sec,
         audio: !!req.audio_only,
         pri: manual ? Math.min(0, ...pris) - 1 : Math.max(0, ...pris) + 1,
       });
@@ -1030,7 +1035,11 @@ export function createMock() {
       emit({ type: "settings", settings: { ...state.settings } });
       return state.settings.saveDir;
     },
-    read_clipboard: () => "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    // 演示：?share 时剪贴板里是抖音「分享」复制出来的一段文字（输入框只取里面的链接）
+    read_clipboard: () =>
+      q.has("share") ? "3.85 复制打开抖音，看看【Blender 基金会的作品】大兔子和三只松鼠 # 开放电影 https://v.douyin.com/iRNBho6u/ 07/18 a@B.gO kcN:/ " : "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    // 素材库里有没有这个链接（演示：Big Buck Bunny 那条下过了）
+    library_find_url: ({ url }) => (String(url).includes("aqz-KE-bpKQ") ? { id: 128, title: "Big Buck Bunny · 60fps 4K" } : null),
     // 页面开始听事件以后问一次（真后端：复制后 1 分钟内把 Captae 拿到前面才问）。演示带 ?clip 时当作刚复制过，问一次
     clip_check: () => {
       if (!q.has("clip") || clipAsked) return;

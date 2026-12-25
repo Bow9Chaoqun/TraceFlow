@@ -2,9 +2,9 @@
 // 界面组件（JobRow、Detail、Composer）只管画，判断都在这里，方便和旧界面（ui/js/page-downloads.js）逐条对照。
 import { decimal, lang, N_, t, tAny } from "@/i18n";
 import { siteLabel } from "@/lib/detect";
-import { dur, home, mb } from "@/lib/format";
+import { clock, dur, home, mb } from "@/lib/format";
 import { MOVIES_CAPTAE } from "@/lib/os";
-import type { Job, Settings } from "@/lib/types";
+import type { Job, Section, Settings } from "@/lib/types";
 import type { Step } from "@/parts";
 
 export type Tab = "run" | "done" | "fail";
@@ -293,3 +293,38 @@ export const FMT: Record<FmtChoice, { label: string; req: FmtReq }> = {
 export const fmtLabel = (k: FmtChoice) => tAny(FMT[k].label);
 export const MAIN_FMTS: FmtChoice[] = ["best", "1080p", "720p", "mp3"];
 export const MORE_FMTS: FmtChoice[] = ["webm", "mkv", "keep", "aac", "flac"];
+
+/* ---------------- 只下一段（issue #4） ---------------- */
+
+/** 读一个时间：「83」「83.5」「1:23」「01:02:03」「1:23.5」，全角冒号也认。空的、读不了返回 null。
+ *  和后端 model.rs 的 Section::parse_time 一样：只有最后一节能带小数，分、秒不超过 59 */
+export function parseTime(s: string): number | null {
+  const parts = s.trim().split(/[:：]/);
+  if (!s.trim() || parts.length > 3) return null;
+  let total = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i].trim();
+    const last = i === parts.length - 1;
+    if (!(last ? /^\d+(\.\d*)?$/ : /^\d+$/).test(p)) return null;
+    const v = Number(p);
+    if (i > 0 && v >= 60) return null;
+    total = total * 60 + v;
+  }
+  return isFinite(total) ? total : null;
+}
+
+/** 时间写回输入框：整数秒写「1:23」，带小数的最多保留两位「1:23.5」「1:23.25」。
+ *  先整体四舍五入到百分之一秒再拆：59.996 写成「1:00」，不会拆出「0:59.100」这种再读回来变了值的写法 */
+export function timeText(s: number): string {
+  const cs = Math.round(s * 100);
+  const whole = Math.floor(cs / 100);
+  const frac = String(cs % 100).padStart(2, "0").replace(/0+$/, "");
+  const base = clock(whole) || "0:00";
+  return frac ? `${base}.${frac}` : base;
+}
+
+/** 给人看的时间段：「1:23–4:56」「1:23–结尾」（和后端 Section::label 一样） */
+export function sectionLabel(sec: Section): string {
+  const tt = (x: number) => (x < 0.5 ? "0:00" : clock(x));
+  return sec.end != null ? `${tt(sec.start)}–${tt(sec.end)}` : t("{start}–结尾", { start: tt(sec.start) });
+}

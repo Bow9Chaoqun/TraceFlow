@@ -17,7 +17,7 @@ use crate::sniff::Sniffed;
 use crate::tools::Toolbox;
 use crate::tr;
 use crate::util::{clock, mb, now_ms};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -304,6 +304,14 @@ impl Core {
     // ------------------------------------------------------------------ 添加
 
     pub fn add(&self, mut req: AddRequest) -> Result<Job> {
+        // 交来的是一段文字（App「分享」复制出来的、插件和 AI 助手原样转来的）：取出里面的链接（detect::pick_links）；
+        // 有几条时不猜是哪一条，让调用方一次给一个（桌面端输入框自己会一条一条加）
+        let links = detect::pick_links(&req.url);
+        match links.len() {
+            0 => {}
+            1 => req.url = links.into_iter().next().unwrap_or_default(),
+            n => bail!(tr!("这段文字里有{n}个链接，一次给一个", n = n)),
+        }
         // 跳转包装（YouTube /redirect?q=…）、B 站语言前缀、Dropbox 分享页、Commons 文件页：先理顺（detect::canonical）
         req.url = detect::canonical(&req.url);
         let d = detect::detect(&req.url).ok_or_else(|| anyhow!(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://")))?;
@@ -318,6 +326,12 @@ impl Core {
         };
         if let Some(p) = &preset {
             p.apply_download(&mut req);
+        }
+        if let Some(sec) = &req.section {
+            sec.check().map_err(|m| anyhow!(m))?;
+            if req.record_live {
+                bail!(tr!("录直播不能只下一段，录完以后可以在素材库里剪"));
+            }
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let min_pri = self.jobs.lock().unwrap().values().map(|j| j.pri).min().unwrap_or(0);
@@ -346,6 +360,10 @@ impl Core {
         let fmt = match &req.preset {
             // 界面按「 · 」拆这一串，分隔符留在外面
             Some(p) => format!("{fmt} · {}", tr!("预设「{name}」", name = p)),
+            None => fmt,
+        };
+        let fmt = match &req.section {
+            Some(sec) => format!("{fmt} · {}", tr!("只下 {range}", range = sec.label())),
             None => fmt,
         };
         let from_sniff = req.from_sniff;
@@ -404,6 +422,7 @@ impl Core {
             asset_id: None,
             library_status: None,
             tmp: None,
+            section: req.section,
             req,
             meta: None,
         };
@@ -1089,7 +1108,13 @@ impl Core {
                         h.update(|j| j.eng = Engine::Hls);
                     } else {
                         kind_hint = detect::media_kind_of_ext(head.filename.rsplit('.').next().unwrap_or(""));
-                        aria_name = Some(head.filename.clone());
+                        // 重新打开后继续（任务信息没存，要重读）：恢复回来的文件旁边还有 `.aria2` 标记，就是这个任务自己下到一半的，接着写它。
+                        // 换成网站给的文件名的话，保存位置里已经有下完的同名文件时（这次的半截当初就叫「x (2).mp4」），
+                        // 会另取新名字从头下，上次那半截没人管（0.5.0 发版前 Devin macOS R3，0.4.0 就这样）
+                        let resuming = job.path.as_ref().is_some_and(|p| PathBuf::from(format!("{}.aria2", p.display())).exists());
+                        if !resuming {
+                            aria_name = Some(head.filename.clone());
+                        }
                         let info = aria2::probe_info(&head);
                         // 电台流、要从现在开始录：存进「音乐」
                         let live = req.record_live && head.is_stream();
@@ -1174,8 +1199,39 @@ impl Core {
             .or_else(|| Some(PathBuf::from(&ctx.settings.save_dir)).filter(|p| !p.as_os_str().is_empty()))
             .unwrap_or_else(|| self.paths.dir_for_kind(kind_hint).to_path_buf());
         tokio::fs::create_dir_all(&out_dir).await?;
+        // 只下一段：知道视频多长时先核对，开始时间超过了长度就不下；结束时间超过了就下到最后
+        let section = match req.section {
+            Some(mut sec) if kind_hint != "image" => {
+                if let Some(d) = h.snapshot().meta.as_ref().and_then(|m| m.duration).filter(|d| *d > 0.0) {
+                    if sec.start >= d {
+                        return Err(anyhow!(tr!("开始时间 {start} 超过了视频的长度 {dur}", start = crate::util::clock(sec.start.max(1.0)), dur = crate::util::clock(d))));
+                    }
+                    if sec.end.is_some_and(|e| e >= d) {
+                        sec.end = None;
+                    }
+                }
+                // 从 0 开始、结束又超过了时长：其实就是整个视频，按整个下载（不标片段、走平常的下载引擎）。
+                // 留着 {start: 0} 的话存进 queue.json，下次打开时过不了 Section::check，这条任务会悄悄丢掉
+                if sec.start == 0.0 && sec.end.is_none() {
+                    Self::drop_section(&h, sec, tr!("结束时间超过了视频的长度，就是整个视频，整个下载"));
+                    None
+                } else {
+                    Some(sec)
+                }
+            }
+            Some(_) => {
+                h.update(|j| j.warn(tr!("这是图片，没有时间段可选，整个下载")));
+                None
+            }
+            None => None,
+        };
         h.update(|j| {
             j.phase = Phase::Dl;
+            j.req.section = section;
+            j.section = section;
+            if let Some(sec) = &section {
+                j.log(tr!("只下 {range} 这一段", range = sec.label()));
+            }
             if let (Engine::Hls, Some(v)) = (j.eng, j.vars.get(j.v_idx)) {
                 j.fmt = format!("MP4 · {}", v.p);
             }
@@ -1245,8 +1301,10 @@ impl Core {
             }
             Engine::Aria2 => {
                 let name = aria_name.ok_or_else(|| anyhow!(tr!("没有拿到文件名")))?;
+                // 这个任务开始前就记着这个文件（暂停过、重开 Captae 恢复的）：是它自己的半截，可以接着写
+                let own = job.path.as_deref() == Some(out_dir.join(&name).as_path());
                 h.update(|j| j.path = Some(out_dir.join(&name)));
-                aria2::download(&ctx, &job.url, &out_dir, &name).await?
+                aria2::download(&ctx, &job.url, &out_dir, &name, own).await?
             }
             Engine::Hls => {
                 let (media, audio) = hls_pick.ok_or_else(|| anyhow!(tr!("没有可用的清晰度")))?;
@@ -1262,6 +1320,11 @@ impl Core {
         };
         let _ = tokio::fs::remove_file(&info_json).await;
         let mut path = out.path.clone();
+
+        // ---- 2.5 只下一段：直链和 M3U8 没法只下一段，整个下完以后截出这一段（同素材库的剪辑），只留片段 ----
+        if let (Some(sec), false) = (section, eng == Engine::YtDlp) {
+            path = self.cut_section(&h, &ctx.tools, &path, sec).await?;
+        }
 
         // ---- 3. 后处理：格式 ----
         // yt-dlp 只有在装不进 MP4、按原格式重下时才会 format_done = false（FIXES 第 16 项）：没选格式时默认就是 MP4，照样转
@@ -1303,6 +1366,68 @@ impl Core {
 
         self.finish_done(&h, &path, asset_id, media.as_ref());
         Ok(())
+    }
+
+    /// 这个任务不再只下一段（其实是整个视频、截不了）：去掉时间段，入库时就不当成片段、标题不带时间段；
+    /// 任务上 `fmt` 里的「只下 …」也去掉，记一句为什么
+    fn drop_section(h: &JobHandle, sec: Section, why: String) {
+        let tail = format!(" · {}", tr!("只下 {range}", range = sec.label()));
+        h.update(|j| {
+            j.section = None;
+            j.req.section = None;
+            if let Some(f) = j.fmt.strip_suffix(&tail) {
+                j.fmt = f.to_string();
+            }
+            j.warn(why);
+        });
+    }
+
+    /// 直链、M3U8 下完的整个文件：截出要的那一段，删掉整个文件，返回片段的路径。
+    /// 图片、读不出时长、截失败时整个保存（不标片段），不让下好的整个文件白下
+    async fn cut_section(&self, h: &JobHandle, tools: &Toolbox, full: &Path, sec: Section) -> Result<PathBuf> {
+        let info = crate::ffmpeg::probe(tools, full).await?;
+        let Some(d) = info.duration.filter(|d| *d > 0.0 && info.kind != "image") else {
+            Self::drop_section(h, sec, tr!("这个文件不知道有多长，没法截一段，整个保存"));
+            return Ok(full.to_path_buf());
+        };
+        if sec.start >= d {
+            let _ = tokio::fs::remove_file(full).await;
+            return Err(anyhow!(tr!("开始时间 {start} 超过了视频的长度 {dur}", start = crate::util::clock(sec.start.max(1.0)), dur = crate::util::clock(d))));
+        }
+        // 直链下载前多半读不到时长，下载那一步认不出「从 0 开始、结束超过时长」：这里再认一次，就是整个视频，不截、不标片段
+        if sec.start == 0.0 && sec.end.is_none_or(|e| e >= d) {
+            Self::drop_section(h, sec, tr!("结束时间超过了视频的长度，就是整个视频，整个下载"));
+            return Ok(full.to_path_buf());
+        }
+        h.update(|j| {
+            j.phase = Phase::Post;
+            j.merge = 0.0;
+            j.speed = 0.0;
+            j.log(tr!("下载完了整个文件，正在截出 {range} 这一段", range = sec.label()));
+        });
+        let o = crate::ffmpeg::TrimOpts { start: sec.start, end: sec.end.map_or(d, |e| e.min(d)), precise: sec.precise, ..Default::default() };
+        let h2 = h.clone();
+        match crate::ffmpeg::trim(tools, full, &o, None, vec![], move |p| {
+            h2.update(|j| j.merge = p * 100.0);
+        })
+        .await
+        {
+            Ok(part) => {
+                let _ = tokio::fs::remove_file(full).await;
+                Ok(part)
+            }
+            // Captae 正在退出：ffmpeg 是被结束的，照旧算没下完（下次打开重新下）
+            Err(e) if crate::tools::quitting() => {
+                let _ = tokio::fs::remove_file(full).await;
+                Err(e)
+            }
+            // 截失败（编码截不了、文件有点坏、磁盘满……）：整个文件已经下好了，整个保存并说明，不删掉让人从头再下
+            Err(e) => {
+                tracing::warn!("截取一段失败，整个保存：{e:#}");
+                Self::drop_section(h, sec, tr!("截不出 {range} 这一段（{err}），整个保存", range = sec.label(), err = crate::errors::from_anyhow(&e, "").message));
+                Ok(full.to_path_buf())
+            }
+        }
     }
 
     /// 下载完（或者录完）的文件：核对下到的是不是媒体、是不是只有试看片段（FIXES 第 7、8、9 项），再入库，
@@ -1352,7 +1477,8 @@ impl Core {
         // Rust 这边分不出 iPhone 和 iPad，所以不写设备名
         let phone = self.runner.kind() != "desktop";
         let secs = media.and_then(|m| m.duration);
-        let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        // 只认文件（图集传进来的是文件夹，大小在 run_gallery 里按整个文件夹算好了）
+        let bytes = std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0);
         let mut interrupted = false;
         let local_thumb = self.lib.get(asset_id).ok().flatten().and_then(|a| a.thumb).filter(|p| p.is_file());
         h.update(|j| {
@@ -1363,6 +1489,12 @@ impl Core {
             j.boost = false;
             j.speed = 0.0;
             j.got = j.size.max(j.got);
+            // 写真实的文件大小：下载中的预估只增不减（不让进度条倒退），YouTube 分段下载时 yt-dlp 中途的预估常常偏大好几倍，
+            // 原来一直留在「已完成」那一行和详情里（0.5.0 发版前 Devin macOS R2：写 743 MB，文件 173 MB；0.4.0 就这样）
+            if bytes > 0 && j.rec.is_none() {
+                j.size = mb(bytes as f64);
+                j.got = j.size;
+            }
             j.when = Some(tr!("刚刚"));
             j.done_at = Some(now_ms());
             match j.rec.as_mut() {
@@ -1466,6 +1598,11 @@ impl Core {
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
         let site = site_label(&job.url, job.req.page_url.as_deref(), meta.extractor.as_deref());
         let title = if job.untitled { path.file_stem().unwrap_or_default().to_string_lossy().to_string() } else { job.title.clone() };
+        // 只下了一段：素材库里的标题带上时间段，和整个下载的那一条分得开
+        let title = match (&job.section, job.untitled) {
+            (Some(sec), false) => format!("{title} {}", sec.label()),
+            _ => title,
+        };
         let a = NewAsset {
             kind,
             title,
@@ -1485,6 +1622,8 @@ impl Core {
             parent_id: None,
             // 录直播录下来的：插件、AI 助手按链接查「下载过没有」时不算（同一个直播链接下次录的是别的内容）
             live: job.rec.is_some(),
+            // 只下了一段：同样不算这个链接「下载过了」
+            clip: job.section.is_some(),
         };
         let id = self.lib.add(&a)?;
         // 素材库整理过、开着自动归类时，后台往已有的分类里放（不挡下载完成）
@@ -1520,6 +1659,7 @@ impl Core {
             thumb,
             // 直播录像转换、剪辑出来的也带着同一个来源链接：一样不算「下载过了」
             live: parent_asset.as_ref().is_some_and(|p| p.live),
+            clip: parent_asset.as_ref().is_some_and(|p| p.clip),
             tags: parent_asset.map(|p| p.tags).unwrap_or_default(),
             parent_id: parent,
         };
@@ -1727,7 +1867,12 @@ impl Core {
         for x in v {
             let Ok(mut req) = serde_json::from_value::<AddRequest>(x["req"].clone()) else { continue };
             req.from_sniff = true;
-            if let Ok(j) = self.add(req) {
+            // 时间段过不了核对（旧版本存下的、或者改过规则）时去掉时间段再加，不把整条任务丢掉
+            let added = match self.add(req.clone()) {
+                Err(_) if req.section.is_some() => self.add(AddRequest { section: None, ..req }),
+                r => r,
+            };
+            if let Ok(j) = added {
                 let title = x["title"].as_str().map(str::to_string);
                 let saved = &x["job"];
                 // 点「重新打开」装更新之前停下来的（hold_for_update）：恢复成暂停，但不写「点继续接着下」，桌面端确认更新过以后马上接着下
@@ -1898,7 +2043,8 @@ fn usable(p: &crate::ffmpeg::Probe) -> bool {
 /// 下完以后用实际时长核对：比网页上说的短很多，就是只给了试看、试听片段（读取时没认出来的，芒果 TV、网易云 VIP 这类）。
 /// 阈值：不到 60%、而且短了 30 秒以上（试看一般只有一两成；留余量给时长写得不准的）。直播回放、录直播、自己加了参数的不核对
 fn preview_after(job: &Job, p: &crate::ffmpeg::Probe) -> Option<crate::errors::Failure> {
-    if job.eng != Engine::YtDlp || job.req.record_live || job.req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
+    // 只下一段的本来就短，不核对
+    if job.eng != Engine::YtDlp || job.req.record_live || job.req.section.is_some() || job.req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
         return None;
     }
     let meta = job.meta.as_ref()?;
@@ -2050,6 +2196,25 @@ mod tests {
         login::Cookie { name: name.into(), value: value.into(), domain: domain.into(), path: "/".into(), secure: true, http_only: true, host_only: false, expires: None }
     }
 
+    /// 插件、AI 助手原样转来一段分享文字：Core::add 取出里面那条链接；两条报错
+    #[tokio::test]
+    async fn add_takes_link_out_of_shared_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: true }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": "/nonexistent/captae-test/yt-dlp", "aria2Path": "/nonexistent/captae-test/aria2c"})).unwrap();
+        // App「分享」复制出来的一段文字（插件、AI 助手原样转来）：取出里面那条链接
+        let j = core.add(AddRequest { url: "【开放电影幕后-哔哩哔哩】 https://www.bilibili.com/video/BV121yjzQEWf 看看".into(), ..Default::default() }).unwrap();
+        assert_eq!(j.url, "https://www.bilibili.com/video/BV121yjzQEWf");
+        core.act(j.id, JobAction::Cancel).ok();
+        // 两条链接：不猜，报错
+        let e = core.add(AddRequest { url: "https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb".into(), ..Default::default() }).unwrap_err().to_string();
+        assert!(e.contains('2'), "{e}");
+        // 没有链接的文字：照旧说链接不完整
+        assert!(core.add(AddRequest { url: "复制打开抖音，看看".into(), ..Default::default() }).is_err());
+    }
+
     /// 什么时候带登录状态（Core 这一层）、queue.json 里没有 cookie、等登录的任务、登录好以后重试
     #[tokio::test]
     async fn login_state_for_jobs() {
@@ -2146,7 +2311,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, library_status: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, library_status: None, section: None, tmp: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));
@@ -2225,6 +2390,25 @@ mod tests {
 
     /// 点「重新打开」装更新：正在下载、排队的停下来做记号，新版打开后按记号接着下。
     /// 任务编号每次打开都重新排（Devin 的 Linux D5：caf2129 记的是旧编号，新版里对不上，任务一直暂停着）
+    #[tokio::test]
+    async fn restore_keeps_job_with_bad_section() {
+        // 旧版本存下的时间段过不了核对（比如 {start: 0}，就是整个视频）：去掉时间段恢复，不把整条任务丢掉
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), br#"{"autoUpdate": false, "ytdlpPath": "/nonexistent/captae-test/yt-dlp", "aria2Path": "/nonexistent/captae-test/aria2c"}"#).unwrap();
+        let saved = serde_json::json!([
+            {"req": {"url": "https://example.invalid/a.mp4", "section": {"start": 0.0, "end": null, "precise": false}}, "title": "整个", "job": {"state": "pause", "phase": "dl", "log": []}},
+            {"req": {"url": "https://example.invalid/b.mp4", "section": {"start": 3.0, "end": 9.0, "precise": false}}, "title": "一段", "job": {"state": "pause", "phase": "dl", "log": []}}
+        ]);
+        std::fs::write(paths.data.join("queue.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
+        let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: true }).await.unwrap();
+        let by = |t: &str| core.jobs().into_iter().find(|j| j.title == t);
+        let whole = by("整个").expect("时间段不合规的任务也恢复了");
+        assert!(whole.section.is_none() && whole.req.section.is_none());
+        assert_eq!(by("一段").unwrap().section, Some(Section { start: 3.0, end: Some(9.0), precise: false }));
+    }
+
     #[tokio::test]
     async fn held_for_update_follows_jobs_across_restart() {
         let dir = tempfile::tempdir().unwrap();
@@ -2471,6 +2655,29 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         false
+    }
+
+    /// 下载中的预估可能偏大好几倍（YouTube 分段下载）：下完要写文件的真实大小
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn finished_size_is_the_real_one() {
+        use crate::tools::testkit;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("video.mp4");
+        let info = r#"{"id":"x","title":"t","duration":100,"ext":"mp4","width":640,"height":360,"formats":[{"format_id":"18","url":"https://example.invalid/x.mp4","ext":"mp4","vcodec":"avc1","acodec":"mp4a","height":360}]}"#;
+        let sh = format!(
+            "for a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\nsleep 0.4\necho 'CAPTAE|P|downloading|1048576|743000000|NA|18'\nsleep 0.3\nhead -c 2000000 /dev/zero > \"{0}\"\necho \"CAPTAE|F|{0}\"\n",
+            file.display()
+        );
+        let fake = testkit::fake(dir.path(), "yt-dlp", &sh, "");
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": fake.display().to_string(), "ffmpegPath": "/nonexistent/captae-test/ffmpeg", "proxyMode": "none", "ytdlpUseAria2": false})).unwrap();
+        let j = core.add(AddRequest { url: "https://example.com/watch/1".into(), ..Default::default() }).unwrap();
+        let j = tokio::time::timeout(std::time::Duration::from_secs(20), core.wait(j.id)).await.unwrap().unwrap();
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!((j.size - mb(2000000.0)).abs() < 0.01, "写了 {} MB", j.size);
     }
 
     /// 「停止并保存」只对正在录制的任务有效，录制中不能暂停；停下以后 yt-dlp 自己收尾（收到 SIGINT 给出整理好的文件），

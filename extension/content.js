@@ -2258,12 +2258,20 @@ svg { display: block; flex: none; }
     for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
     return b;
   }
-  /** 帖子的编号：帖子里第一个「/用户名/status/数字」的链接（发帖时间那个），帖子页面上的主帖没有时用网址里的 */
+  /** 帖子的编号：用站点模块认（x.js 的 note，跳过引用帖和它外面那层盖满整块的链接）。
+   *  帖子页上引用了别的帖子的主帖，第一个帖子链接是引用帖外层那个，原来取第一个链接会做成被引用的那条。
+   *  站点模块还没加载好时退回第一个「/用户名/status/数字」的链接；都认不出时只有最外层的帖子用网址里的编号 */
   function postId(a) {
-    for (const l of a.querySelectorAll('a[href*="/status/"]')) {
-      const m = (l.getAttribute('href') || '').match(/^\/\w{1,15}\/status\/(\d+)$/);
-      if (m) return m[1];
+    if (site?.note) {
+      const own = site.note(a)?.key;
+      if (own) return own;
+    } else {
+      for (const l of a.querySelectorAll('a[href*="/status/"]')) {
+        const m = (l.getAttribute('href') || '').match(/^\/\w{1,15}\/status\/(\d+)$/);
+        if (m) return m[1];
+      }
     }
+    if (a.parentElement?.closest('article')) return '';
     return (location.pathname.match(/\/status\/(\d+)/) || [])[1] || '';
   }
   const postFromUrl = u => (String(u || '').match(/\/status(?:es)?\/(\d+)/) || [])[1] || '';

@@ -52,6 +52,10 @@ def download(model, models_dir):
 
     class Progress(base):
         def __init__(self, *a, **k):
+            # huggingface_hub 1.x 给进度条多传一个 name（它自己的 tqdm 子类用来按组关进度条），普通 tqdm 不认，
+            # 报 TqdmKeyError「Unknown argument(s): {'name': ...}」，模型一个字节都下不了（issue #3：macOS 15 的系统 Python 3.9
+            # 只装得上 huggingface_hub 1.8.0；2.4 起它自己不再给别人的类传 name）
+            k.pop("name", None)
             k["disable"] = False
             # 不往 stderr 画进度条。用 os.devnull：Windows 上没有 /dev/null，open 会报 FileNotFoundError，
             # 模型一个字节都下不了（2026-11-25 Devin 的 Windows 上实测，只留下 Hugging Face 的元数据）

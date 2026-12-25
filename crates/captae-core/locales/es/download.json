@@ -362,5 +362,21 @@
   "没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）": "No se encontraron los datos de sesión de {browser}: {browser} no está instalado o está instalado donde yt-dlp no lo encuentra (versión Flatpak o Snap)",
   "{reason}。这次先不带它的登录状态再读一次": "{reason}. Volviendo a intentarlo, esta vez sin la sesión de ese navegador",
   "抖音网页这次没给出视频信息，重新打开再试一次": "La página de Douyin no dio la información del video esta vez. Se abrirá de nuevo",
-  "重新打开 Captae 装更新：先停下，新版打开后接着下": "En pausa para reiniciar Captae y actualizarlo. Continuará cuando se abra la nueva versión"
+  "重新打开 Captae 装更新：先停下，新版打开后接着下": "En pausa para reiniciar Captae y actualizarlo. Continuará cuando se abra la nueva versión",
+  "开始时间不对": "La hora de inicio no es válida",
+  "从头下到尾就是整个视频，不用选一段": "Del principio al final es el vídeo entero; no hace falta elegir una parte",
+  "{start}–结尾": "{start}–final",
+  "录直播不能只下一段，录完以后可以在素材库里剪": "No se puede grabar solo una parte de un directo; puedes recortarlo en la Biblioteca después de grabarlo",
+  "只下 {range}": "Solo {range}",
+  "开始时间 {start} 超过了视频的长度 {dur}": "El inicio ({start}) es posterior al final del vídeo ({dur})",
+  "这是图片，没有时间段可选，整个下载": "Es una imagen, no hay partes que elegir; se descarga entera",
+  "只下 {range} 这一段": "Solo se descarga {range}",
+  "这个文件不知道有多长，没法截一段，整个保存": "No se sabe cuánto dura este archivo, así que no se puede recortar; se guarda entero",
+  "下载完了整个文件，正在截出 {range} 这一段": "Archivo descargado entero; recortando {range}",
+  "结束时间超过了视频的长度，就是整个视频，整个下载": "El final es posterior al final del vídeo, así que es el vídeo entero; se descarga completo",
+  "截不出 {range} 这一段（{err}），整个保存": "No se pudo recortar {range} ({err}); se guarda el archivo entero",
+  "这段文字里有{n}个链接，一次给一个": {
+    "one": "Este texto tiene {n} enlace. Pasa uno cada vez",
+    "other": "Este texto tiene {n} enlaces. Pasa uno cada vez"
+  }
 }

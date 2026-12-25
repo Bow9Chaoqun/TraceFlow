@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS assets (
   transcript   TEXT NOT NULL DEFAULT '',   -- 字幕或识别出的文字，参与全文检索
   parent_id    INTEGER REFERENCES assets(id) ON DELETE SET NULL,  -- 转换/剪辑产物指向原素材
   created_at   INTEGER NOT NULL
-  -- 后来加的列在 migrate() 里加（老的素材库打开时也加上）：live、category_id、category_by
+  -- 后来加的列在 migrate() 里加（老的素材库打开时也加上）：live、category_id、category_by、clip
 );
 CREATE INDEX IF NOT EXISTS assets_created ON assets(created_at DESC);
 CREATE INDEX IF NOT EXISTS assets_kind ON assets(kind);
@@ -105,6 +105,8 @@ pub struct Asset {
     pub has_transcript: bool,
     /// 录直播录下来的（和它转换、剪辑出来的）：按链接查「下载过没有」时不算
     pub live: bool,
+    /// 下载时只下了一段（issue #4，和它转换、剪辑出来的）：不是这个链接的整个视频，按链接查「下载过没有」时不算
+    pub clip: bool,
     /// 分类（categories.id），没有就是「未分类」
     pub category_id: Option<i64>,
     /// 分类是谁定的：空 = 还没整理过 / ai / user（用户亲手放的，AI 不再动；放进「未分类」也算）
@@ -141,6 +143,8 @@ pub struct NewAsset {
     pub parent_id: Option<i64>,
     /// 录直播录下来的：同一个直播链接每次录的是不同的内容，插件、AI 助手查「下载过没有」时跳过它（`find_by_url`）
     pub live: bool,
+    /// 下载时只下了一段：不是整个视频，查「下载过没有」时也跳过
+    pub clip: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -269,6 +273,8 @@ impl Library {
                 }
             }
         }
+        // clip：下载时只下了一段的（1，issue #4）
+        add("assets", "clip", "clip INTEGER NOT NULL DEFAULT 0")?;
         // 分类（2026-11-28）：不加外键，删分类时自己把素材放回未分类（delete_category）
         add("assets", "category_id", "category_id INTEGER")?;
         add("assets", "category_by", "category_by TEXT NOT NULL DEFAULT ''")?;
@@ -302,15 +308,15 @@ impl Library {
         let id = if let Some(id) = existing {
             db.execute(
                 "UPDATE assets SET kind=?2, title=?3, description=?4, source_url=?5, page_url=?6, site=?7, uploader=?8, format=?9,
-                 width=?10, height=?11, duration=?12, size=?13, thumb=?14, created_at=?15, live=?16 WHERE id=?1",
-                params![id, a.kind, a.title, a.description, a.source_url, a.page_url, a.site, a.uploader, a.format, a.width, a.height, a.duration, a.size as i64, a.thumb.as_ref().map(|p| p.display().to_string()), now, a.live],
+                 width=?10, height=?11, duration=?12, size=?13, thumb=?14, created_at=?15, live=?16, clip=?17 WHERE id=?1",
+                params![id, a.kind, a.title, a.description, a.source_url, a.page_url, a.site, a.uploader, a.format, a.width, a.height, a.duration, a.size as i64, a.thumb.as_ref().map(|p| p.display().to_string()), now, a.live, a.clip],
             )?;
             id
         } else {
             db.execute(
-                "INSERT INTO assets(kind,title,description,source_url,page_url,site,uploader,path,format,width,height,duration,size,thumb,parent_id,created_at,live)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
-                params![a.kind, a.title, a.description, a.source_url, a.page_url, a.site, a.uploader, path, a.format, a.width, a.height, a.duration, a.size as i64, a.thumb.as_ref().map(|p| p.display().to_string()), a.parent_id, now, a.live],
+                "INSERT INTO assets(kind,title,description,source_url,page_url,site,uploader,path,format,width,height,duration,size,thumb,parent_id,created_at,live,clip)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                params![a.kind, a.title, a.description, a.source_url, a.page_url, a.site, a.uploader, path, a.format, a.width, a.height, a.duration, a.size as i64, a.thumb.as_ref().map(|p| p.display().to_string()), a.parent_id, now, a.live, a.clip],
             )?;
             db.last_insert_rowid()
         };
@@ -449,6 +455,7 @@ impl Library {
             parent_id: r.get("parent_id")?,
             has_transcript: !transcript.is_empty(),
             live: r.get::<_, Option<i64>>("live").ok().flatten().unwrap_or(0) != 0,
+            clip: r.get::<_, Option<i64>>("clip").ok().flatten().unwrap_or(0) != 0,
             category_id: r.get::<_, Option<i64>>("category_id").ok().flatten(),
             category_by: r.get::<_, Option<String>>("category_by").ok().flatten().unwrap_or_default(),
             ai_tags: Self::ai_tags_of(db, id).unwrap_or_default(),
@@ -825,6 +832,7 @@ impl Library {
     /// 按下载链接找素材；`page` 为真时，来源页面等于这个链接的视频也算。
     /// 原始下载优先于转换/剪辑的产物，文件已经不在的跳过。
     /// 录直播录下来的不算（`live`）：直播频道的链接每次录的是不同的内容，不能说「下载过了」。
+    /// 下载时只下了一段的也不算（`clip`）：那只是这个视频的一段，插件不该说「下载过了」，发给 AI 也不该拿它当整个视频。
     /// 存下的网页、复刻的整站（`page`、`site`）也不算：它们的来源就是网页地址，算进来插件会对这个网页上的视频说「下载过了」。
     /// 调用方（插件查重、按网址下字幕、发给 AI）要的都是下载下来的媒体
     pub fn find_by_url(&self, url: &str, page: bool) -> Result<Option<Asset>> {
@@ -834,7 +842,7 @@ impl Library {
         }
         let db = self.db.lock().unwrap();
         let mut st = db.prepare_cached(
-            "SELECT * FROM assets WHERE (source_url = ?1 OR (?2 AND page_url = ?1 AND kind = 'video')) AND live = 0 AND kind NOT IN ('page', 'site')
+            "SELECT * FROM assets WHERE (source_url = ?1 OR (?2 AND page_url = ?1 AND kind = 'video')) AND live = 0 AND clip = 0 AND kind NOT IN ('page', 'site')
              ORDER BY parent_id IS NOT NULL, created_at DESC LIMIT 20",
         )?;
         let rows = st.query_map(params![url, page], |r| Self::row(&db, r))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1146,6 +1154,26 @@ mod tests {
 
     /// 最后一轮第 2 项：录直播录下来的不算「下载过了」（直播频道的链接每次录的是不同的内容），普通视频照旧
     #[test]
+    fn clips_are_not_downloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(&dir.path().join("lib.db")).unwrap();
+        let f = |n: &str| {
+            let p = dir.path().join(n);
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let u = "https://www.youtube.com/watch?v=abc";
+        // 只下了一段：不算这个链接下载过了
+        let c = l.add(&NewAsset { kind: "video".into(), title: "视频 1:23–4:56".into(), source_url: u.into(), page_url: u.into(), path: f("c.mp4"), clip: true, ..Default::default() }).unwrap();
+        assert!(l.get(c).unwrap().unwrap().clip);
+        assert!(l.find_by_url(u, true).unwrap().is_none());
+        // 后来整个下载了：找到的是整个的那一条，不是更新的片段
+        let full = l.add(&NewAsset { kind: "video".into(), title: "视频".into(), source_url: u.into(), page_url: u.into(), path: f("full.mp4"), ..Default::default() }).unwrap();
+        l.add(&NewAsset { kind: "video".into(), title: "视频 0:10–0:20".into(), source_url: u.into(), page_url: u.into(), path: f("c2.mp4"), clip: true, ..Default::default() }).unwrap();
+        assert_eq!(l.find_by_url(u, true).unwrap().unwrap().id, full);
+    }
+
+    #[test]
     fn live_recordings_are_not_downloaded() {
         let dir = tempfile::tempdir().unwrap();
         let f = |n: &str| {
@@ -1296,6 +1324,7 @@ mod tests {
         assert_eq!((a.title.as_str(), a.live, a.tags.clone()), ("旧的", false, vec!["旧标签".to_string()]));
         // 分类的列也加上了：旧素材是「还没整理过」，旧标签算用户的
         assert_eq!((a.category_id, a.category_by.as_str(), a.ai_tags.len()), (None, "", 0));
+        assert!(!a.clip, "旧素材不是只下了一段的");
         l.add(&NewAsset { kind: "video".into(), title: "新录的".into(), source_url: "https://a.com/live".into(), path: dir.path().join("r.mp4"), live: true, ..Default::default() }).unwrap();
         drop(l);
         // 再打开一次：列已经有了，不再补

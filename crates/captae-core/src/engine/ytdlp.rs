@@ -117,10 +117,17 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         "-P".into(),
         format!("temp:{}", tmp.display()),
         "-o".into(),
-        "%(title).150B.%(ext)s".into(),
+        out_template(req.section.as_ref(), None),
         "-f".into(),
         format_selector(req, no_watermark, shape.vertical),
     ];
+    if let Some(sec) = req.section.filter(|_| !shape.image) {
+        // 只下一段：yt-dlp 交给 ffmpeg 从网址里截（不整个下完）。精确剪切时在剪切点补关键帧（要重新编码，慢）
+        a.extend(["--download-sections".into(), sec.ytdlp()]);
+        if sec.precise {
+            a.push("--force-keyframes-at-cuts".into());
+        }
+    }
     if let Some(f) = ffmpeg {
         a.push("--ffmpeg-location".into());
         a.push(f.display().to_string());
@@ -158,7 +165,21 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         // DASH / HLS 分段站点：同时下几段，跟着「下载加速」走
         a.extend(["-N".into(), (n / 2).clamp(1, 8).to_string()]);
     }
-    if let Some((aria, n)) = use_aria2 {
+    // 录直播不加（0.5.0 发版前审查低-1）：直播流没有总长度，按块发 Range 服务器可能回 206 / 416，录到一半就停；aria2 那边录直播本来就关掉了
+    let bilibili_chunked = req.section.is_none()
+        && !shape.image
+        && !req.record_live
+        && is_bilibili_url(&req.url)
+        && !req.raw_args.as_ref().is_some_and(|args| {
+            args.iter().any(|arg| arg == "--http-chunk-size" || arg.starts_with("--http-chunk-size="))
+        })
+        && !req.headers.keys().any(|key| key.eq_ignore_ascii_case("Range"));
+    if bilibili_chunked {
+        // 部分 B 站 CDN 要求媒体请求带 Range（yt-dlp #17847），用 8 MiB 分块让第一请求也带上。
+        a.extend(["--http-chunk-size".into(), "8388608".into()]);
+    }
+    // 只下一段时 yt-dlp 用 ffmpeg 下，不交给 aria2c
+    if let Some((aria, n)) = use_aria2.filter(|_| req.section.is_none() || shape.image) {
         a.extend([
             "--downloader".into(),
             format!("{}", aria.display()),
@@ -167,6 +188,10 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
             "--downloader-args".into(),
             format!("aria2c:-x{n} -s{n} -k1M"),
         ]);
+        if bilibili_chunked {
+            // B 站拆开的音视频常是独立的 HTTPS 文件，dash:native 管不到；分块要用原生 HTTP 下载器。
+            a.extend(["--downloader".into(), "http:native".into()]);
+        }
     }
     for (k, v) in &req.headers {
         a.push("--add-headers".into());
@@ -176,6 +201,19 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         a.extend(raw.iter().cloned());
     }
     a
+}
+
+/// 输出文件名。只下一段时在标题后面加上这一段的时间，和素材库剪辑的片段一样（「标题 1.23-4.56.mp4」）。
+/// 没写结束时间时用视频的时长 `dur`（读取信息时拿到的），还不知道就只写开始
+pub fn out_template(sec: Option<&crate::model::Section>, dur: Option<f64>) -> String {
+    match sec {
+        Some(s) => {
+            let end = s.end.or(dur).map(crate::ffmpeg::trim_label).unwrap_or_default();
+            // 文件名里的 % 是 yt-dlp 模板的记号；trim_label 只有数字、点和逗号，不用转义
+            format!("%(title).150B {}-{end}.%(ext)s", crate::ffmpeg::trim_label(s.start))
+        }
+        None => "%(title).150B.%(ext)s".into(),
+    }
 }
 
 // ------------------------------------------------------------------ 读取信息
@@ -240,6 +278,12 @@ pub fn youtube_list_of(url: &str) -> Option<PlaylistRef> {
         return None;
     }
     Some(PlaylistRef { url: format!("https://www.youtube.com/playlist?list={id}"), id, count: None, index: None })
+}
+
+fn is_bilibili_url(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url.trim()) else { return false };
+    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    host == "bilibili.com" || host.ends_with(".bilibili.com") || host == "b23.tv"
 }
 
 /// B 站多 P 视频：链接里没写 `?p=` 时把各 P 都列出来让用户选（FIXES 第 18 项）；写了就只读那一 P
@@ -1163,6 +1207,10 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     let aria = if ctx.settings.ytdlp_use_aria2 && !live { ctx.tools.path(Tool::Aria2).ok() } else { None };
     req.threads = req.threads.or(Some(ctx.settings.threads));
     let mut args = download_args(&req, out_dir, tmp, ffmpeg.as_deref(), aria.as_deref().map(|p| (p, ctx.settings.threads)), no_watermark, shape, remux);
+    // 只下一段、没写结束时间：文件名里的结束时间用读取信息时拿到的时长
+    if let (Some(sec), Some(i)) = (req.section.filter(|s| s.end.is_none()), args.iter().position(|x| x == "-o")) {
+        args[i + 1] = out_template(Some(&sec), snap.meta.as_ref().and_then(|m| m.duration));
+    }
     // 读取信息时 YouTube 换过客户端：信息过期重新解析时也用那一组
     args.extend(snap.probe_args.iter().cloned());
     // 登录状态：临时 cookies 文件只给这一次的 yt-dlp 用，yt-dlp 退出后 `_cookies` 被丢掉时删掉（取消时也一样）
@@ -1697,6 +1745,67 @@ mod tests {
         assert!(Shape::of(Some(&pic)).image && !Shape::of(None).image);
     }
 
+    fn bilibili_test_args(req: &AddRequest, shape: Shape, aria: Option<(&Path, u32)>) -> Vec<String> {
+        download_args(req, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, aria, false, shape, true)
+    }
+
+    #[test]
+    fn args_bilibili_chunk_size() {
+        for url in ["https://www.bilibili.com/video/BV1LpD3YsETa?p=2", "https://BILIBILI.COM/video/BV1LpD3YsETa", "https://B23.TV/abc"] {
+            let r = AddRequest { url: url.into(), ..Default::default() };
+            let a = bilibili_test_args(&r, Shape::default(), None);
+            assert!(a.windows(2).any(|w| w == ["--http-chunk-size", "8388608"]), "{url}");
+        }
+    }
+
+    #[test]
+    fn args_other_sites_have_no_chunk_size() {
+        for url in ["https://www.youtube.com/watch?v=mC73amqYFpQ", "https://x.com/bilibili.com", "https://notbilibili.com/video/BV1LpD3YsETa", "https://bilibili.com.example.org/", "invalid url"] {
+            let r = AddRequest { url: url.into(), ..Default::default() };
+            let a = bilibili_test_args(&r, Shape::default(), Some((Path::new("/bin/aria2c"), 8)));
+            assert!(!a.iter().any(|v| v == "--http-chunk-size" || v == "http:native"), "{url}");
+        }
+    }
+
+    #[test]
+    fn args_bilibili_respect_chunk_size_and_range_overrides() {
+        let mut r = AddRequest { url: "https://b23.tv/abc".into(), ..Default::default() };
+        for raw in [vec!["--http-chunk-size".into(), "2M".into()], vec!["--http-chunk-size=2M".into()]] {
+            r.raw_args = Some(raw.clone());
+            let a = bilibili_test_args(&r, Shape::default(), None);
+            assert!(a.ends_with(&raw));
+            assert!(!a.iter().any(|v| v == "8388608"));
+        }
+        r.raw_args = None;
+        r.headers.insert("rAnGe".into(), "bytes=0-".into());
+        let a = bilibili_test_args(&r, Shape::default(), None);
+        assert!(a.windows(2).any(|w| w == ["--add-headers", "rAnGe:bytes=0-"]));
+        assert!(!a.iter().any(|v| v == "--http-chunk-size"));
+    }
+
+    #[test]
+    fn args_bilibili_skip_chunk_size_for_sections_and_images() {
+        let mut r = AddRequest { url: "https://b23.tv/abc".into(), ..Default::default() };
+        let a = bilibili_test_args(&r, Shape { image: true, ..Shape::default() }, None);
+        assert!(!a.iter().any(|v| v == "--http-chunk-size"));
+        r.section = crate::model::Section::parse("0-10", false);
+        assert!(r.section.is_some());
+        let a = bilibili_test_args(&r, Shape::default(), None);
+        assert!(!a.iter().any(|v| v == "--http-chunk-size"));
+        // 录直播也不加
+        let live = AddRequest { url: "https://live.bilibili.com/21452505".into(), record_live: true, ..Default::default() };
+        let a = bilibili_test_args(&live, Shape::default(), None);
+        assert!(!a.iter().any(|v| v == "--http-chunk-size" || v == "http:native"));
+    }
+
+    #[test]
+    fn args_bilibili_chunk_size_uses_native_http_with_aria2_enabled() {
+        let r = AddRequest { url: "https://b23.tv/abc".into(), ..Default::default() };
+        let a = bilibili_test_args(&r, Shape::default(), Some((Path::new("/bin/aria2c"), 8)));
+        assert!(a.windows(2).any(|w| w == ["--downloader", "http:native"]));
+        assert!(a.windows(2).any(|w| w == ["--downloader", "m3u8,dash:native"]));
+    }
+
     /// giphy-1d28e6：媒体地址看到 Accept: text/html 就回网页
     #[test]
     fn giphy_accept() {
@@ -1710,6 +1819,33 @@ mod tests {
         let mut yt = json!({"url": "https://rr3---sn.googlevideo.com/videoplayback", "http_headers": {"Accept": "text/html"}});
         prepare_info(&mut yt);
         assert_eq!(yt["http_headers"]["Accept"], "text/html", "别的网站不动");
+    }
+
+    /// issue #4：只下一段
+    #[test]
+    fn args_section() {
+        use crate::model::Section;
+        let aria = Path::new("/bin/aria2c");
+        let sec = Section { start: 83.0, end: Some(296.0), precise: false };
+        let r = AddRequest { section: Some(sec), ..Default::default() };
+        let a = download_args(&r, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, Some((aria, 8)), false, Shape::default(), true);
+        let at = |a: &[String], k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
+        assert_eq!(at(&a, "--download-sections").as_deref(), Some("*83-296"));
+        assert_eq!(at(&a, "-o").as_deref(), Some("%(title).150B 1.23-4.56.%(ext)s"));
+        assert!(!a.contains(&"--force-keyframes-at-cuts".to_string()));
+        assert!(!a.contains(&"--downloader".to_string()), "只下一段时不交给 aria2c");
+        // 精确剪切
+        let r = AddRequest { section: Some(Section { precise: true, ..sec }), ..Default::default() };
+        let a = download_args(&r, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, None, false, Shape::default(), true);
+        assert!(a.contains(&"--force-keyframes-at-cuts".to_string()));
+        // 单张图片：没有时间段，照常下
+        let a = download_args(&r, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, Some((aria, 8)), false, Shape { vertical: false, image: true }, true);
+        assert!(!a.contains(&"--download-sections".to_string()) && a.contains(&"--downloader".to_string()));
+        // 不写结束：文件名用视频的时长，还不知道时只写开始
+        let open = Section { start: 90.0, end: None, precise: false };
+        assert_eq!(out_template(Some(&open), Some(3723.0)), "%(title).150B 1.30-1.02.03.%(ext)s");
+        assert_eq!(out_template(Some(&open), None), "%(title).150B 1.30-.%(ext)s");
+        assert_eq!(out_template(None, Some(10.0)), "%(title).150B.%(ext)s");
     }
 
     #[test]

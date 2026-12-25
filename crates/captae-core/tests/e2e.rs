@@ -277,3 +277,93 @@ async fn end_to_end() {
     let pr = ffmpeg::probe(&core.toolbox(), j.path.as_ref().unwrap()).await.unwrap();
     assert!(pr.duration.unwrap_or(0.0) > 5.0, "{pr:?}");
 }
+
+/// issue #4：只下一段。网页交给 yt-dlp `--download-sections`；直链、M3U8 整个下完再截出这一段，只留片段
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn section_download() {
+    if !(have("ffmpeg") && have("aria2c") && have("yt-dlp")) {
+        eprintln!("skip: ffmpeg/aria2c/yt-dlp not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let www = tmp.path().join("www");
+    std::fs::create_dir_all(&www).unwrap();
+    fixtures(&www);
+    let app = axum::Router::new().route("/{*p}", get(serve_file)).with_state(www.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let paths = Paths::portable(&tmp.path().join("home"));
+    paths.ensure().unwrap();
+    Settings { pick_seconds: 1, threads: 4, language: "zh-CN".into(), ..Default::default() }.save(&paths.settings()).unwrap();
+    let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+    let dur = |p: PathBuf| {
+        let c = core.clone();
+        async move { ffmpeg::probe(&c.toolbox(), &p).await.unwrap().duration.unwrap() }
+    };
+    let leftovers = |dir: &Path| std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| !n.starts_with('.')).collect::<Vec<_>>()).unwrap_or_default();
+
+    // 1. 网页（yt-dlp）：1–4 秒，精确剪切
+    let sec = |start: f64, end: Option<f64>, precise: bool| Some(model::Section { start, end, precise });
+    let j = core.add(AddRequest { url: format!("{base}/watch.html"), section: sec(1.0, Some(4.0), true), ..Default::default() }).unwrap();
+    assert_eq!(j.section, sec(1.0, Some(4.0), true));
+    assert!(j.fmt.ends_with(" · 只下 0:01–0:04"), "{}", j.fmt);
+    let j = done(&core, j.id).await;
+    assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+    let p = j.path.clone().unwrap();
+    assert!(p.file_name().unwrap().to_string_lossy().ends_with(" 0.01-0.04.mp4"), "{p:?}");
+    let d = dur(p.clone()).await;
+    assert!((d - 3.0).abs() < 0.6, "网页片段 {d} 秒");
+    let a = core.lib.get(j.asset_id.unwrap()).unwrap().unwrap();
+    assert!(a.title.ends_with(" 0:01–0:04"), "{}", a.title);
+    // 只下了一段：插件、发给 AI 按链接查时不算「下载过了」
+    assert!(a.clip && core.lib.find_by_url(&format!("{base}/watch.html"), true).unwrap().is_none());
+
+    // 2. 直链（aria2）：2 秒到结尾，整个下完再截，只留片段
+    let out = tmp.path().join("direct");
+    let j = core.add(AddRequest { url: format!("{base}/clip.mp4"), section: sec(2.0, None, true), output_dir: Some(out.clone()), ..Default::default() }).unwrap();
+    let j = done(&core, j.id).await;
+    assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+    let d = dur(j.path.clone().unwrap()).await;
+    assert!((d - 4.0).abs() < 0.6, "直链片段 {d} 秒");
+    assert_eq!(leftovers(&out), vec![j.path.as_ref().unwrap().file_name().unwrap().to_string_lossy().to_string()], "整个文件删掉了");
+
+    // 3. M3U8：0–2 秒（按关键帧，180p 那条每秒一个关键帧）
+    let out = tmp.path().join("hls");
+    let j = core.add(AddRequest { url: format!("{base}/hls/180/index.m3u8"), section: sec(0.0, Some(2.0), false), output_dir: Some(out.clone()), ..Default::default() }).unwrap();
+    let j = done(&core, j.id).await;
+    assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+    let d = dur(j.path.clone().unwrap()).await;
+    assert!((d - 2.0).abs() < 0.6, "M3U8 片段 {d} 秒");
+    assert_eq!(leftovers(&out).len(), 1);
+
+    // 4. AI 助手的下载工具：start / end，结果里写着哪一段
+    let r = agent::call(&core, "Test Agent", "download", json!({"url": format!("{base}/clip.mp4"), "start": "0:03", "end": 5, "precise": true, "output_dir": tmp.path().join("agent").display().to_string()})).await.unwrap();
+    assert_eq!(r["section"], json!({"start": 3.0, "end": 5.0, "precise": true}), "{r}");
+    assert!((r["duration"].as_f64().unwrap() - 2.0).abs() < 0.6, "{r}");
+    let e = agent::call(&core, "Test Agent", "download", json!({"url": format!("{base}/clip.mp4"), "start": 5, "end": 3})).await.unwrap_err();
+    assert!(e.to_string().starts_with("BAD_ARGS"), "{e}");
+
+    // 5. 开始时间超过了视频的长度：失败，不留文件
+    let out = tmp.path().join("late");
+    let j = core.add(AddRequest { url: format!("{base}/clip.mp4"), section: sec(60.0, None, false), output_dir: Some(out.clone()), ..Default::default() }).unwrap();
+    let j = done(&core, j.id).await;
+    assert_eq!(j.state, JobState::Failed);
+    assert!(j.err.as_deref().unwrap().contains("超过了视频的长度"), "{:?}", j.err);
+    assert!(leftovers(&out).is_empty(), "{:?}", leftovers(&out));
+    // 录直播不能只下一段
+    assert!(core.add(AddRequest { url: format!("{base}/clip.mp4"), section: sec(1.0, None, false), record_live: true, ..Default::default() }).is_err());
+
+    // 6. 从 0 开始、结束超过了视频的长度：就是整个视频，按整个下载（不标片段，fmt 里的「只下 …」去掉，存进 queue.json 的也没有时间段）
+    let out = tmp.path().join("whole");
+    let j = core.add(AddRequest { url: format!("{base}/clip.mp4"), section: sec(0.0, Some(600.0), false), output_dir: Some(out.clone()), ..Default::default() }).unwrap();
+    assert!(j.fmt.contains("只下"), "{}", j.fmt);
+    let j = done(&core, j.id).await;
+    assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+    assert!(j.section.is_none() && j.req.section.is_none(), "{:?}", j.section);
+    assert!(!j.fmt.contains("只下"), "{}", j.fmt);
+    let a = core.lib.get(j.asset_id.unwrap()).unwrap().unwrap();
+    assert!(!a.clip && !a.title.contains('–'), "{} {}", a.clip, a.title);
+    let full = dur(www.join("clip.mp4")).await;
+    assert!((dur(j.path.clone().unwrap()).await - full).abs() < 0.6, "整个视频");
+}

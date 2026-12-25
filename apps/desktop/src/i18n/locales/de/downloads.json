@@ -197,7 +197,6 @@
   "Sintel 预告片": "Sintel-Trailer",
   "M3U8 测试流": "M3U8-Teststream",
   "已取消": "Abgebrochen",
-  "剪贴板里不是链接": "Die Zwischenablage enthält keinen Link",
   "已加入排队": "Zur Warteschlange hinzugefügt",
   "取消这次录制？": "Diese Aufnahme abbrechen?",
   "取消这个下载？": "Diesen Download abbrechen?",
@@ -285,5 +284,45 @@
   "未关联素材": "Kein zugeordnetes Medium",
   "已入库": "In der Mediathek",
   "音频轨道": "Audiospur",
-  "只移除下载记录，不删除文件或素材": "Nur der Download-Verlauf wird entfernt; Dateien und Medien werden nicht gelöscht."
+  "只移除下载记录，不删除文件或素材": "Nur der Download-Verlauf wird entfernt; Dateien und Medien werden nicht gelöscht.",
+  "改要下的那一段…": "Abschnitt ändern…",
+  "只下一段…": "Nur einen Abschnitt herunterladen…",
+  "只下 {range}": "Nur {range}",
+  "写成 1:23 或秒数": "1:23 oder Sekunden eingeben",
+  "写成 4:56 或秒数": "4:56 oder Sekunden eingeben",
+  "要晚于开始时间": "Muss nach dem Anfang liegen",
+  "只下一段": "Nur einen Abschnitt herunterladen",
+  "网页视频只下这一段；直链和 M3U8 先整个下完，再截出这一段": "Bei Videos auf Webseiten wird nur dieser Abschnitt geladen. Direktlinks und M3U8 werden ganz heruntergeladen und dann gekürzt",
+  "开始§时间段": "Anfang",
+  "结束§时间段": "Ende",
+  "结尾": "Bis zum Schluss",
+  "精确到帧，要重新编码，慢一些；不开时按关键帧切，开头可能早一点": "Schneidet bildgenau, kodiert aber neu und dauert länger. Ausgeschaltet wird an Schlüsselbildern geschnitten, der Anfang kann etwas früher liegen",
+  "改回整个下载": "Wieder ganz herunterladen",
+  "{start}–结尾": "{start}–Ende",
+  "剪贴板里没有链接": "Kein Link in der Zwischenablage",
+  "加了{n}个下载": {
+    "one": "{n} Download hinzugefügt",
+    "other": "{n} Downloads hinzugefügt"
+  },
+  "{n}个链接认不出或者暂不支持，跳过了": {
+    "one": "{n} Link übersprungen, der nicht erkannt oder noch nicht unterstützt wird",
+    "other": "{n} Links übersprungen, die nicht erkannt oder noch nicht unterstützt werden"
+  },
+  "{n}个链接": {
+    "one": "{n} Link",
+    "other": "{n} Links"
+  },
+  "回车开始下载其中{n}个，其余的认不出": {
+    "one": "Mit Return {n} davon herunterladen. Der Rest wird nicht erkannt",
+    "other": "Mit Return {n} davon herunterladen. Der Rest wird nicht erkannt"
+  },
+  "回车全部开始下载": "Mit Return alle herunterladen",
+  "素材库里已有": "Schon in der Mediathek",
+  "链接从{time}开始": "Link beginnt bei {time}",
+  "只下这一段": "Nur diesen Abschnitt herunterladen",
+  "从分享的文字里取出了链接": "Link aus dem geteilten Text übernommen",
+  "{n}个没加上：{reason}": {
+    "one": "{n} wurde nicht hinzugefügt: {reason}",
+    "other": "{n} wurden nicht hinzugefügt: {reason}"
+  }
 }

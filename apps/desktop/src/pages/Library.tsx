@@ -208,6 +208,12 @@ export function Library() {
     if (p.has("asset") && id) {
       used = true;
       selectById(id);
+      // ?tool=subtitle|convert|trim：顺便打开详情里「处理」的那一页（下载页完成那一行的「生成字幕」）
+      const tl = p.get("tool");
+      if (tl === "subtitle" || tl === "convert" || tl === "trim") {
+        setTool(tl);
+        setToolBump((n) => n + 1);
+      }
     }
     // ?org=manage（侧栏「分类」旁边的「管理」）/ organize
     if (p.has("org")) {
@@ -228,6 +234,7 @@ export function Library() {
       });
     }
     if (used) clearParams();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setTool 是稳定的回调，写在后面
   }, [route, selectById]);
 
   /* ---------------- 翻页：滚到底附近要下一页；一页不够一屏时接着要 ---------------- */

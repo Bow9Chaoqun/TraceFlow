@@ -17,13 +17,14 @@ import { fileSrc } from "@/lib/bridge";
 import { siteLabel } from "@/lib/detect";
 import { clock, mb, whenLabel } from "@/lib/format";
 import { REVEAL } from "@/lib/os";
+import { go } from "@/lib/route";
 import { useSecondsUntil } from "@/lib/hooks";
 import { jobAction, setVariant } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { Countdown, Elapsed, Icon, IconSwap, ProgressBar, SiteIcon, Swap, Thumb, TipIcon } from "@/parts";
 import { cancelLogin, copyWithToast, pickEntries } from "@/shell/actions";
 import { hasDownloadFile } from "@/lib/download-inventory";
-import { retried, revealJob, rowMenu, runFail, stopRecording } from "./act";
+import { canSubtitle, retried, revealJob, rowMenu, runFail, stopRecording } from "./act";
 import { errorText, etaOf, failInfo, isHls, probeSince, progress, recBusy, recLimit, segCount, tickOf, untitled, variantName, type View } from "./model";
 
 export const ROW_SPRING = { type: "spring", duration: 0.4, bounce: 0 } as const;
@@ -267,6 +268,12 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
           {hasDownloadFile(j) && <button className="cp-link" onClick={() => revealJob(j)}>
             {t(REVEAL)}
           </button>}
+          {/* 下完以后接着做的事：给它生成字幕（打开素材库详情里「字幕」那一页；图片、录直播没有）。「在素材库查看」在右边详情的主按钮和「更多」菜单里 */}
+          {canSubtitle(j) && (
+            <button className="cp-link" onClick={() => go("library", { asset: j.assetId!, tool: "subtitle" })}>
+              {t("生成字幕")}
+            </button>
+          )}
         </div>
       );
   }

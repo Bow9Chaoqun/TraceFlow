@@ -197,7 +197,6 @@
   "Sintel 预告片": "Sintel trailer",
   "M3U8 测试流": "M3U8 test stream",
   "已取消": "Canceled",
-  "剪贴板里不是链接": "The clipboard doesn't have a link",
   "已加入排队": "Added to the queue",
   "取消这次录制？": "Cancel this recording?",
   "取消这个下载？": "Cancel this download?",
@@ -288,5 +287,45 @@
   "未关联素材": "No linked library item",
   "已入库": "In library",
   "音频轨道": "Audio track",
-  "只移除下载记录，不删除文件或素材": "Only download history is removed; files and library items are not deleted."
+  "只移除下载记录，不删除文件或素材": "Only download history is removed; files and library items are not deleted.",
+  "改要下的那一段…": "Change the part to download…",
+  "只下一段…": "Download only part…",
+  "只下 {range}": "Only {range}",
+  "写成 1:23 或秒数": "Use 1:23 or seconds",
+  "写成 4:56 或秒数": "Use 4:56 or seconds",
+  "要晚于开始时间": "Must be after the start",
+  "只下一段": "Download only part",
+  "网页视频只下这一段；直链和 M3U8 先整个下完，再截出这一段": "Videos on web pages download just this part. Direct links and M3U8 are downloaded whole, then cut.",
+  "开始§时间段": "Start",
+  "结束§时间段": "End",
+  "结尾": "To the end",
+  "精确到帧，要重新编码，慢一些；不开时按关键帧切，开头可能早一点": "Frame-accurate, but it re-encodes and takes longer. When off, it cuts at keyframes and may start a little early",
+  "改回整个下载": "Download the whole video",
+  "{start}–结尾": "{start}–end",
+  "剪贴板里没有链接": "No link on the clipboard",
+  "加了{n}个下载": {
+    "one": "Added {n} download",
+    "other": "Added {n} downloads"
+  },
+  "{n}个链接认不出或者暂不支持，跳过了": {
+    "one": "Skipped {n} link that isn't recognized or supported yet",
+    "other": "Skipped {n} links that aren't recognized or supported yet"
+  },
+  "{n}个链接": {
+    "one": "{n} link",
+    "other": "{n} links"
+  },
+  "回车开始下载其中{n}个，其余的认不出": {
+    "one": "Press Return to download {n} of them. The rest aren't recognized",
+    "other": "Press Return to download {n} of them. The rest aren't recognized"
+  },
+  "回车全部开始下载": "Press Return to download them all",
+  "素材库里已有": "Already in your library",
+  "链接从{time}开始": "Link starts at {time}",
+  "只下这一段": "Download just this part",
+  "从分享的文字里取出了链接": "Took the link out of the shared text",
+  "{n}个没加上：{reason}": {
+    "one": "{n} wasn't added: {reason}",
+    "other": "{n} weren't added: {reason}"
+  }
 }

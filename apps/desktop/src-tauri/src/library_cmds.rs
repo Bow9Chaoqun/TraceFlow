@@ -37,6 +37,21 @@ pub fn library_get(handle: tauri::AppHandle, app: State<App>, id: i64) -> R<Opti
     Ok(a)
 }
 
+/// 下载页输入框：这个链接素材库里有没有（「素材库里已有 · 打开」）。和插件的「下载过了」同一套规则（native_host::check）：
+/// 录直播、只下一段、存的网页和整站不算；只查库、不联网
+/// 异步命令：Tauri 的同步命令在主线程上跑，素材库被别的写入占着锁时会卡住窗口（输入框每停 300ms 就问一次）
+#[tauri::command]
+pub async fn library_find_url(app: State<'_, App>, url: String) -> R<Option<serde_json::Value>> {
+    let canon = captae_core::detect::canonical(&url);
+    let mut urls = vec![url.clone()];
+    if canon != url {
+        urls.push(canon);
+    }
+    let r = captae_core::native_host::CheckReq { urls, page_url: None };
+    let v = captae_core::native_host::check(&app.core.lib, &app.core.paths, &r).map_err(e)?;
+    Ok((v["found"] == true).then(|| serde_json::json!({"id": v["assetId"], "title": v["title"]})))
+}
+
 /// 只从素材库里去掉记录，不碰文件（文件已经不在了时用）
 #[tauri::command]
 pub fn library_remove(app: State<App>, id: i64) -> R<()> {

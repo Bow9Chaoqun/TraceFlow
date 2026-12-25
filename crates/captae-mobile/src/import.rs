@@ -79,6 +79,8 @@ impl MobileCore {
             tags: info.tags,
             parent_id: None,
             live: info.live,
+            // 手机上没有「只下一段」；从电脑传来的片段要标出来得给 ImportInfo 加字段（连带改 iOS、Android），还没做
+            clip: false,
         };
         let id = self.core.lib.add(&a)?;
         self.core.emit_library();

@@ -138,6 +138,9 @@ pub const TOOLS: &[ToolDef] = &[
                     "wait": {"type": "boolean", "default": true, "description": "Wait for the download to finish before returning. With false, the job id is returned right away"},
                     "items": {"type": "array", "items": {"type": "string"}, "description": "Entries to download from a playlist or a post with several videos: the entries[].id or the number n returned earlier, or [\"all\"] for all of them. If left out and the link is a list, the call first returns status=choose with entries, so you (or the user) can choose"},
                     "record_live": {"type": "boolean", "default": false, "description": "If the link is a live stream in progress, record it from now on. Recording stops automatically after max_minutes, the recorded part is saved as a playable file in the library, and its path is returned (it also returns early if the stream ends or the user clicks “Stop and save” in Captae). Without it, a live stream stops the download with error code live"},
+                    "start": {"type": ["number", "string"], "description": "Download only part of the video, starting here: seconds (90) or a time (\"1:30\", \"1:02:03\"). Web pages download just that part; direct links and m3u8 are downloaded whole and then cut, keeping only the part. Leave out start and end for the whole video"},
+                    "end": {"type": ["number", "string"], "description": "Download only part of the video, ending here (same formats as start). Leave it out to go to the end"},
+                    "precise": {"type": "boolean", "default": false, "description": "With start/end: cut at the exact frame (re-encodes, slower). By default it cuts at keyframes, so the part may start a little early"},
                     "max_minutes": {"type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 10, "description": "Maximum length in minutes when recording a live stream (record_live: true). Decimals are allowed. Defaults to 10 minutes, at most 180; more than 180 fails with BAD_ARGS"},
                     "ytdlp_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra yt-dlp arguments"},
                     "aria2_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra aria2c arguments"},
@@ -414,6 +417,10 @@ pub(crate) fn job_result(core: &Core, j: &crate::model::Job) -> Value {
         "duration": asset.as_ref().and_then(|x| x.duration), "resolution": asset.as_ref().map(|x| x.res.clone()),
         "size": asset.as_ref().map(|x| x.size.clone())
     });
+    // 只下了一段：哪一段（秒）
+    if let Some(sec) = &j.section {
+        v["section"] = json!({"start": sec.start, "end": sec.end, "precise": sec.precise});
+    }
     // 录直播：录了多久、为什么停的
     if let Some(r) = &j.rec {
         // note 给 AI 转述给用户，跟着界面语言。full（录满设定的时长、自动停的）是固定字段：命令行按它判断，不看 note 的文字
@@ -451,6 +458,31 @@ fn live_limit(client: &str, a: &Value) -> Result<Option<u64>> {
     }
     // 按秒取整（0.1 分钟 × 60 在浮点里不一定正好是 6）
     Ok(Some(((mins * 60.0).round() as u64).max(1)))
+}
+
+/// 只下一段：`start` / `end` 写秒数或「1:23」，都不写就是整个下载
+fn section_arg(a: &Value) -> Result<Option<crate::model::Section>> {
+    let time = |k: &str| -> Result<Option<f64>> {
+        match a.get(k).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .or_else(|| v.as_str().and_then(crate::model::Section::parse_time))
+                .filter(|x| x.is_finite() && *x >= 0.0)
+                .map(Some)
+                .ok_or_else(|| anyhow!("BAD_ARGS: {}", tr!("{name} 要写秒数或时间，比如 90 或 \"1:30\"", name = k))),
+        }
+    };
+    let (start, end) = (time("start")?, time("end")?);
+    if start.is_none() && end.is_none() {
+        if flag(a, "precise") {
+            bail!("BAD_ARGS: {}", tr!("precise 要和 start、end 一起用（只下一段时精确剪切）"));
+        }
+        return Ok(None);
+    }
+    let sec = crate::model::Section { start: start.unwrap_or(0.0), end, precise: flag(a, "precise") };
+    sec.check().map_err(|m| anyhow!("BAD_ARGS: {m}"))?;
+    Ok(Some(sec))
 }
 
 fn flag(a: &Value, k: &str) -> bool {
@@ -571,6 +603,7 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 origin: Some(format!("agent:{client}")),
                 raw_args,
                 threads: a.get("aria2_threads").and_then(Value::as_u64).map(|x| x as u32),
+                section: section_arg(a)?,
                 ..Default::default()
             };
             let items = item_list(a);
@@ -925,6 +958,20 @@ mod tests {
         assert_eq!(live_limit(CLI_CLIENT, &json!({"max_minutes": 300})).unwrap(), Some(18000));
         assert_eq!(live_limit(CLI_CLIENT, &json!({"max_minutes": 0.1})).unwrap(), Some(6));
         assert!(live_limit(CLI_CLIENT, &json!({"max_minutes": 0})).is_err());
+    }
+
+    #[test]
+    fn section_args() {
+        assert_eq!(section_arg(&json!({})).unwrap(), None);
+        let s = section_arg(&json!({"start": "1:23", "end": 296})).unwrap().unwrap();
+        assert_eq!((s.start, s.end, s.precise), (83.0, Some(296.0), false));
+        let s = section_arg(&json!({"end": "0:30", "precise": true})).unwrap().unwrap();
+        assert_eq!((s.start, s.end, s.precise), (0.0, Some(30.0), true));
+        assert_eq!(section_arg(&json!({"start": 90})).unwrap().unwrap().end, None);
+        for bad in [json!({"start": "abc"}), json!({"start": -1}), json!({"start": 60, "end": 30}), json!({"precise": true}), json!({"start": 0})] {
+            let e = section_arg(&bad).unwrap_err().to_string();
+            assert!(e.starts_with("BAD_ARGS: "), "{bad} → {e}");
+        }
     }
 
     #[test]

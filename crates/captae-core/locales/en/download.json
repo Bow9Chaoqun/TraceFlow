@@ -362,5 +362,21 @@
   "没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）": "Couldn't find sign-in data for {browser}: it isn't installed, or it's installed where yt-dlp can't find it (Flatpak or Snap)",
   "{reason}。这次先不带它的登录状态再读一次": "{reason}. Trying again this time without that browser's sign-in",
   "抖音网页这次没给出视频信息，重新打开再试一次": "The Douyin page didn't give the video info this time. Opening it again",
-  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Paused to relaunch Captae for the update. It continues once the new version opens"
+  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Paused to relaunch Captae for the update. It continues once the new version opens",
+  "开始时间不对": "The start time isn't valid",
+  "从头下到尾就是整个视频，不用选一段": "From the start to the end is the whole video, so there's no part to choose",
+  "{start}–结尾": "{start}–end",
+  "录直播不能只下一段，录完以后可以在素材库里剪": "A live recording can't be limited to one part. You can trim it in the Library after recording",
+  "只下 {range}": "Only {range}",
+  "开始时间 {start} 超过了视频的长度 {dur}": "The start time {start} is past the end of the video ({dur})",
+  "这是图片，没有时间段可选，整个下载": "This is an image, so there's no part to choose. Downloading all of it",
+  "只下 {range} 这一段": "Downloading only {range}",
+  "这个文件不知道有多长，没法截一段，整个保存": "Can't tell how long this file is, so it can't be cut. Saving the whole file",
+  "下载完了整个文件，正在截出 {range} 这一段": "Downloaded the whole file, now cutting out {range}",
+  "结束时间超过了视频的长度，就是整个视频，整个下载": "The end time is past the end of the video, so this is the whole video. Downloading all of it",
+  "截不出 {range} 这一段（{err}），整个保存": "Couldn't cut out {range} ({err}). Saving the whole file",
+  "这段文字里有{n}个链接，一次给一个": {
+    "one": "This text has {n} link. Pass one at a time",
+    "other": "This text has {n} links. Pass one at a time"
+  }
 }

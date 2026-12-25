@@ -362,5 +362,21 @@
   "没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）": "Anmeldedaten für {browser} nicht gefunden: {browser} ist nicht installiert oder liegt an einem Ort, den yt-dlp nicht findet (Flatpak- oder Snap-Version)",
   "{reason}。这次先不带它的登录状态再读一次": "{reason}. Neuer Versuch, diesmal ohne die Anmeldung aus dem Browser",
   "抖音网页这次没给出视频信息，重新打开再试一次": "Die Douyin-Seite hat diesmal keine Videoinfos geliefert. Sie wird erneut geöffnet",
-  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Pausiert, um Captae für das Update neu zu starten. Geht weiter, sobald die neue Version geöffnet ist"
+  "重新打开 Captae 装更新：先停下，新版打开后接着下": "Pausiert, um Captae für das Update neu zu starten. Geht weiter, sobald die neue Version geöffnet ist",
+  "开始时间不对": "Die Startzeit ist ungültig",
+  "从头下到尾就是整个视频，不用选一段": "Von Anfang bis Ende ist das ganze Video – es muss kein Abschnitt gewählt werden",
+  "{start}–结尾": "{start}–Ende",
+  "录直播不能只下一段，录完以后可以在素材库里剪": "Ein Livestream lässt sich nicht nur teilweise aufnehmen. Du kannst die Aufnahme danach in der Mediathek kürzen",
+  "只下 {range}": "Nur {range}",
+  "开始时间 {start} 超过了视频的长度 {dur}": "Die Startzeit {start} liegt hinter dem Ende des Videos ({dur})",
+  "这是图片，没有时间段可选，整个下载": "Das ist ein Bild, es gibt keinen Abschnitt – es wird ganz heruntergeladen",
+  "只下 {range} 这一段": "Nur {range} wird heruntergeladen",
+  "这个文件不知道有多长，没法截一段，整个保存": "Die Länge der Datei ist unbekannt, daher kann nicht gekürzt werden – sie wird ganz gespeichert",
+  "下载完了整个文件，正在截出 {range} 这一段": "Ganze Datei heruntergeladen, {range} wird herausgeschnitten",
+  "结束时间超过了视频的长度，就是整个视频，整个下载": "Die Endzeit liegt hinter dem Ende des Videos – das ist das ganze Video, es wird ganz heruntergeladen",
+  "截不出 {range} 这一段（{err}），整个保存": "{range} konnte nicht ausgeschnitten werden ({err}) – die Datei wird ganz gespeichert",
+  "这段文字里有{n}个链接，一次给一个": {
+    "one": "Dieser Text enthält {n} Link. Gib einen nach dem anderen an",
+    "other": "Dieser Text enthält {n} Links. Gib einen nach dem anderen an"
+  }
 }
