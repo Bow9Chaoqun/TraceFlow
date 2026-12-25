@@ -1,0 +1,45 @@
+{
+  "version": "0.9.2",
+  "notes": {
+    "zh-CN": [
+      "插件：7 个平台的「下载」和「发给 AI」移进网页右下角面板，视频上不再放按钮",
+      "插件：批量下载可以搜索、连选、停止、只选失败的；下载卡片显示进度和失败原因",
+      "插件：工具栏面板重新排版，补齐 8 种语言"
+    ],
+    "zh-TW": [
+      "擴充功能：7 個平台的「下載」和「傳給 AI」移到網頁右下角面板，影片上不再放按鈕",
+      "擴充功能：批次下載可以搜尋、連選、停止、只選失敗的；下載卡片顯示進度和失敗原因",
+      "擴充功能：工具列面板重新排版，補齊 8 種語言"
+    ],
+    "en": [
+      "Extension: on 7 sites, Download and Send to AI are now in the panel at the bottom right instead of on the videos",
+      "Extension: batch downloads can be searched, range-selected, stopped and limited to failed items; download cards show progress and why something failed",
+      "Extension: the toolbar panel has a new layout and all 8 languages"
+    ],
+    "ja": [
+      "拡張機能：7つのサイトで「ダウンロード」と「AIに送る」を動画の上から右下のパネルに移動",
+      "拡張機能：一括ダウンロードで検索、範囲選択、停止、失敗分だけの選択に対応。カードに進捗と失敗の理由を表示",
+      "拡張機能：ツールバーパネルのレイアウトを刷新し、8言語に対応"
+    ],
+    "ko": [
+      "확장 프로그램: 7개 사이트에서 다운로드와 AI로 보내기를 동영상 위 대신 오른쪽 아래 패널로 옮김",
+      "확장 프로그램: 일괄 다운로드에서 검색, 범위 선택, 중지, 실패 항목만 선택 가능. 다운로드 카드에 진행률과 실패 이유 표시",
+      "확장 프로그램: 도구 모음 패널 레이아웃을 새로 바꾸고 8개 언어 지원"
+    ],
+    "de": [
+      "Erweiterung: Auf 7 Websites sind Download und „An KI senden“ jetzt im Panel unten rechts statt auf den Videos",
+      "Erweiterung: Sammel-Downloads lassen sich durchsuchen, bereichsweise auswählen, anhalten und auf Fehlgeschlagene beschränken; Karten zeigen Fortschritt und Fehlergrund",
+      "Erweiterung: Das Symbolleisten-Panel hat ein neues Layout und alle 8 Sprachen"
+    ],
+    "es": [
+      "Extensión: en 7 sitios, la descarga y el envío a la IA están ahora en el panel de abajo a la derecha, no sobre los vídeos",
+      "Extensión: en las descargas por lotes se puede buscar, seleccionar rangos, detener y elegir solo las fallidas; las tarjetas muestran el progreso y el motivo del fallo",
+      "Extensión: el panel de la barra tiene un nuevo diseño y los 8 idiomas"
+    ],
+    "fr": [
+      "Extension : sur 7 sites, le téléchargement et l’envoi à l’IA sont désormais dans le panneau en bas à droite, et non plus sur les vidéos",
+      "Extension : les téléchargements groupés permettent de rechercher, sélectionner une plage, arrêter et ne choisir que les échecs ; les cartes affichent la progression et la cause d’un échec",
+      "Extension : le panneau de la barre d’outils a une nouvelle présentation et les 8 langues"
+    ]
+  }
+}
