@@ -159,6 +159,11 @@ export function createMock(q: URLSearchParams) {
       case "settings":
         Object.assign(settings, m.patch);
         return settings;
+      // 「在浏览器里登录」的过渡页（login.html）：&login=gone 这一次已经结束；&login=fail 连不上；默认一直停在「正在打开登录页」（演示里不跳走）
+      case "login-begin":
+        if (q.get("login") === "gone") throw err("LOGIN_GONE");
+        if (q.get("login") === "fail") throw Object.assign(new Error("Captae 没有回应"), { code: "TIMEOUT" });
+        return new Promise(() => undefined);
       default:
         throw new Error("演示后台不认识 " + m.t);
     }

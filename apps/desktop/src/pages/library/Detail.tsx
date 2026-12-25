@@ -62,8 +62,12 @@ export type DetailProps = {
   /** 窄窗口的浮卡有关闭按钮 */
   onClose?: () => void;
   onRelink: (a: Asset) => void;
+  /** 笔记里点一个片段：停在那一秒，不自动播 */
   onSeek: (seconds: number) => void;
-  seek?: {seconds:number;tick:number};
+  /** 从某一秒开始播（搜台词时点了一句）：n 每次不同，同一句再点一次也会再跳过去。用完调 onSeeked 清掉，
+   *  免得换了素材再换回来、窄窗口宽窗口来回切（播放器重新挂上）时又从那一秒自己播起来 */
+  seek?: { id: number; at: number; n: number; paused?: boolean } | null;
+  onSeeked?: () => void;
 };
 
 /** 换素材的交叉淡化：鼠标点 120ms，键盘直接换。退场的那张拿不到新 props，
@@ -84,7 +88,7 @@ export function Detail(p: DetailProps) {
             <TipIcon size="sm" variant="secondary" icon={Cancel01Icon} label={t("关上详情")} onClick={p.onClose} />
           </div>
         )}
-        <Preview a={a} seek={p.seek} />
+        <Preview a={a} seek={p.seek && p.seek.id === a.id ? p.seek : null} onSeeked={p.onSeeked} />
         <div className="cp-dtitle lib-dtitle">{a.title}</div>
         {a.desc && <p className="cp-desc lib-desc">{a.desc}</p>}
         {!a.exists && (
@@ -160,17 +164,44 @@ function useMediaSrc(path: string, want: boolean): string {
   return direct ? fileSrc(path) : src;
 }
 
-function Preview({ a, seek }: { a: Asset; seek?: {seconds:number;tick:number} }) {
+function Preview({ a, seek, onSeeked }: { a: Asset; seek?: { at: number; n: number; paused?: boolean } | null; onSeeked?: () => void }) {
   const [play, setPlay] = useState(false);
   const [bad, setBad] = useState(false);
   const media = useRef<HTMLMediaElement | null>(null);
+  // 要跳到的那一秒：播放器还没挂上、还没读到时长时先记着，读到了再跳（loadedmetadata）
+  const pending = useRef<number | null>(null);
+  // 从笔记跳过来的：停在那一秒，等用户自己点播放
+  const held = useRef(false);
   const keep = (el: HTMLMediaElement | null) => {
     media.current = el;
+    if (el && pending.current != null && el.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      el.currentTime = pending.current;
+      pending.current = null;
+    }
+  };
+  useEffect(() => {
+    if (!seek) return;
+    held.current = !!seek.paused;
+    setBad(false);
+    const m = media.current;
+    if (m && m.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      m.currentTime = seek.at;
+      if (seek.paused) m.pause();
+      else void m.play().catch(() => undefined);
+    } else {
+      pending.current = seek.at;
+      setPlay(true);
+    }
+    onSeeked?.();
+  }, [seek?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onMeta = (e: { currentTarget: HTMLMediaElement }) => {
+    if (pending.current != null) {
+      e.currentTarget.currentTime = pending.current;
+      pending.current = null;
+    }
   };
   const canPlay = a.exists && (isVideo(a) || isAudio(a));
   const src = useMediaSrc(a.path, play);
-  useEffect(()=>{if(seek&&canPlay){setPlay(true);setBad(false);if(media.current&&media.current.readyState>=1){media.current.currentTime=seek.seconds;media.current.pause();}}},[seek?.tick,canPlay]);
-  const positioned=()=>{if(seek&&media.current){media.current.currentTime=seek.seconds;media.current.pause();}};
   useEffect(() => {
     if (!play || bad) return;
     const timer = window.setTimeout(() => {
@@ -183,11 +214,11 @@ function Preview({ a, seek }: { a: Asset; seek?: {seconds:number;tick:number} })
     <div className="cp-preview lib-preview" data-kind={a.type} data-gone={!a.exists || undefined} data-playing={(play && !bad) || undefined}>
       {play && isVideo(a) && !bad ? (
         // 系统自带的播放控件：键盘、全屏、画中画都有；放不了（MKV 这类 WebKit 不认的报错，WebM 停住不动）就退回「用默认程序打开」
-        <video ref={keep} src={src || undefined} controls autoPlay={!seek} onLoadedMetadata={positioned} playsInline onError={() => setBad(true)} />
+        <video ref={keep} src={src || undefined} controls autoPlay={!held.current} playsInline onLoadedMetadata={onMeta} onError={() => setBad(true)} />
       ) : (
         <Cover a={a} bars={44} />
       )}
-      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls autoPlay={!seek} onLoadedMetadata={positioned} onError={() => setBad(true)} />}
+      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls autoPlay={!held.current} onLoadedMetadata={onMeta} onError={() => setBad(true)} />}
       {canPlay && !play && (
         <button className="cp-play lib-play" aria-label={t("在这里播放")} title="" onClick={() => setPlay(true)}>
           <Icon icon={PlayIcon} size={15} />

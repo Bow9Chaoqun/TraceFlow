@@ -236,6 +236,12 @@
   "配色": "Colors",
   "浅色": "Light",
   "深色": "Dark",
+  "帖子文字": "Post text",
+  "原文": "Original",
+  "译文": "Translation",
+  "双语": "Both",
+  "没读到 X 的译文": "Couldn't read X's translation",
+  "在 X 的这条帖子上点「显示翻译」，等译文出来再试。": "On this post in X, click “Show translation”, wait for it to appear, then try again.",
   "复制图片": "Copy image",
   "这个网页上没找到文章": "No article found on this page",
   "打开文章本身的网页再试：公众号文章、X 的长文章，或者正文在一块里的博客。": "Open the article's own page and try again: a WeChat article, an X article, or a blog post.",
@@ -385,5 +391,8 @@
     "one": "This post has {n} video, and Captae couldn't tell which one is on the page, so nothing was sent to AI. Choose what to download in Captae, then send it to AI from your Library once it's downloaded.",
     "other": "This post has {n} videos, and Captae couldn't tell which one is on the page, so nothing was sent to AI. Choose what to download in Captae, then send it to AI from your Library once it's downloaded."
   },
-  "视频还在切换，等它开始播放再点下载。": "The video is still changing. Wait until it starts playing, then download."
+  "视频还在切换，等它开始播放再点下载。": "The video is still changing. Wait until it starts playing, then download.",
+  "图片比例": "Image aspect",
+  "填满": "Fill",
+  "原比例": "Original"
 }

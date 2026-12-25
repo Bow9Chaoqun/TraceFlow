@@ -1,0 +1,19 @@
+/* 「在浏览器里登录」的过渡页：一整个浏览器标签页，主区的灰白底，一句话居中（界面规范见 docs/design/README.md，颜色、字体用 theme.css 的变量） */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--main);
+  font-family: var(--font);
+  color: var(--ink);
+}
+.lh {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  height: 100vh;
+  padding: 24px;
+}
+.lh > * {
+  max-width: 420px;
+}

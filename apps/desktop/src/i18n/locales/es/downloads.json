@@ -327,5 +327,36 @@
   "{n}个没加上：{reason}": {
     "one": "{n} no se añadió: {reason}",
     "other": "{n} no se añadieron: {reason}"
-  }
+  },
+  "读取帖子": "Leer la publicación",
+  "下载原图": "Descargar las imágenes originales",
+  "{n}张": {
+    "one": "{n} imagen",
+    "other": "{n} imágenes"
+  },
+  "{n}张，其中{live}张实况": {
+    "one": "{n} imagen · Live Photos: {live}",
+    "other": "{n} imágenes · Live Photos: {live}"
+  },
+  "{n}张没下成": {
+    "one": "{n} imagen no se descargó",
+    "other": "{n} imágenes no se descargaron"
+  },
+  "重试这{n}张": {
+    "one": "Reintentar esta {n}",
+    "other": "Reintentar estas {n}"
+  },
+  "第{i}/{n}张": "Imagen {i} de {n}",
+  "图片 › Captae": "Imágenes › Captae",
+  "我知道了，继续": "Se obtuvo el vídeo con tu sesión de Tencent Yuanbao. Se descifra en este ordenador después de descargarlo",
+  "先不下": "El enlace del vídeo de Channels caducó. Pulsa Reintentar para leerlo de nuevo",
+  "画质是预览档，不是原画": "Calidad de vista previa, no la original",
+  "只下你有权保存的视频": "Descarga solo vídeos que tengas derecho a guardar",
+  "订阅这个频道": "Suscribirse a este canal",
+  "订阅这个播放列表": "Suscribirse a esta lista de reproducción",
+  "订阅了": "Suscrito",
+  "{name}出新视频时，在「订阅」里告诉你": "Cuando {name} publique un vídeo nuevo, lo verás en Suscripciones",
+  "没订阅上": "No se pudo suscribir",
+  "订阅这个播客": "Suscribirse a este pódcast",
+  "已暂停 · 已下载的部分会保留": "En pausa · Se conserva lo ya descargado"
 }

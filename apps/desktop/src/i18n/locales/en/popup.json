@@ -147,5 +147,9 @@
   "重新复刻": "Rebuild again",
   "经 magpie 重写成 HTML / CSS": "Rewrite as HTML / CSS via magpie",
   "插件比 Captae {version} 旧，到扩展程序页面点「重新加载」": "The extension is older than Captae {version}. Click “Reload” on the Extensions page",
-  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "This site already has an AI-rebuilt project. When you start, the old one is moved to the {trash} as a whole."
+  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "This site already has an AI-rebuilt project. When you start, the old one is moved to the {trash} as a whole.",
+  "正在打开登录页…": "Opening the sign-in page…",
+  "这次登录已经结束": "This sign-in has ended",
+  "回到 Captae，在登录窗口里再点一次「在浏览器里登录」。": "Go back to Captae and click “Sign in with browser” in the sign-in window again.",
+  "没能连上 Captae": "Couldn't reach Captae"
 }

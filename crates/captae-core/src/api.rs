@@ -56,7 +56,7 @@ impl FocusTarget {
             return Some("/downloads?paste".into());
         }
         match self.page.as_deref() {
-            Some(p @ ("downloads" | "library" | "agent" | "extension")) => Some(format!("/{p}")),
+            Some(p @ ("downloads" | "library" | "subs" | "agent" | "extension")) => Some(format!("/{p}")),
             _ => None,
         }
     }
@@ -251,13 +251,15 @@ struct HelloBody {
     browser: Option<String>,
     /// 宿主看父进程认出来的浏览器（native_host::browsers 的 id）
     detected: Option<String>,
+    /// 插件会做的事（`login`：在浏览器里登录），旧版插件不报（宿主转来的是 null）
+    caps: Option<Vec<String>>,
 }
 
 /// 插件打招呼（每分钟一次），桌面端据此显示「插件已连上 · Arc」。浏览器用宿主认出来的，认不出时用插件自己报的
 async fn hello(State(s): State<AppState>, h: HeaderMap, Json(b): Json<HelloBody>) -> Result<Json<Value>, StatusCode> {
     authed(&s, &h)?;
     let browser = b.detected.filter(|d| !d.is_empty()).or(b.browser);
-    s.core.note_extension(b.version, browser);
+    s.core.note_extension(b.version, browser, b.caps.unwrap_or_default());
     // 带上桌面端的版本：Captae 更新以后，浏览器还开着的旧宿主据此知道自己该退出了（native_host.rs 的 stale）
     Ok(Json(json!({"ok": true, "version": env!("CARGO_PKG_VERSION")})))
 }
@@ -380,6 +382,32 @@ async fn subs(State(s): State<AppState>, h: HeaderMap, Json(o): Json<crate::subt
     Ok(Json(json!({"task": id})))
 }
 
+#[derive(Deserialize)]
+struct LoginBeginBody {
+    token: String,
+}
+
+/// 在浏览器里登录：插件的过渡页拿着令牌来报到，回 `{site, name, url, domains}`（login.rs 的 Handoff，桌面端实现）
+async fn login_begin(State(s): State<AppState>, h: HeaderMap, Json(b): Json<LoginBeginBody>) -> Result<Json<Value>, Response> {
+    authed(&s, &h).map_err(IntoResponse::into_response)?;
+    let hand = crate::login::handoff().ok_or_else(|| ApiError(crate::login::handoff_gone()).into_response())?;
+    hand.begin(b.token).await.map(Json).map_err(|e| ApiError(e).into_response())
+}
+
+#[derive(Deserialize)]
+struct LoginCookiesBody {
+    token: String,
+    #[serde(default)]
+    cookies: Vec<crate::login::BrowserCookie>,
+}
+
+/// 在浏览器里登录：插件交来浏览器里这个网站的 cookies，回 `{done}`
+async fn login_cookies(State(s): State<AppState>, h: HeaderMap, Json(b): Json<LoginCookiesBody>) -> Result<Json<Value>, Response> {
+    authed(&s, &h).map_err(IntoResponse::into_response)?;
+    let hand = crate::login::handoff().ok_or_else(|| ApiError(crate::login::handoff_gone()).into_response())?;
+    hand.cookies(b.token, b.cookies).await.map(Json).map_err(|e| ApiError(e).into_response())
+}
+
 /// 启动控制接口，返回写入 control.json 的信息。
 pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
     let token: String = {
@@ -412,6 +440,8 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         .route("/v1/web/open", post(web_open))
         .route("/v1/web/sites", get(web_sites))
         .route("/v1/site/project", post(site_project))
+        .route("/v1/login/begin", post(login_begin))
+        .route("/v1/login/cookies", post(login_cookies))
         .with_state(st);
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -551,9 +581,16 @@ impl Client {
     pub async fn probe(&self, url: &str, headers: &std::collections::BTreeMap<String, String>, cookies: &[crate::login::Cookie], user_agent: Option<&str>) -> Result<Value> {
         self.post("/v1/probe", &json!({"url": url, "headers": headers, "cookies": cookies, "user_agent": user_agent})).await
     }
-    /// `browser` 是插件自己报的，`detected` 是宿主认出来的（认不出是 None）
-    pub async fn hello(&self, version: Option<&str>, browser: Option<&str>, detected: Option<&str>) -> Result<Value> {
-        self.post("/v1/hello", &json!({"version": version, "browser": browser, "detected": detected})).await
+    /// `browser` 是插件自己报的，`detected` 是宿主认出来的（认不出是 None），`caps` 是插件报的它会做的事
+    pub async fn hello(&self, version: Option<&str>, browser: Option<&str>, detected: Option<&str>, caps: &Value) -> Result<Value> {
+        self.post("/v1/hello", &json!({"version": version, "browser": browser, "detected": detected, "caps": caps})).await
+    }
+    pub async fn login_begin(&self, token: &str) -> Result<Value> {
+        self.post("/v1/login/begin", &json!({"token": token})).await
+    }
+    /// `cookies` 是插件交来的原样（chrome.cookies 的写法），桌面端自己解析、挑域名
+    pub async fn login_cookies(&self, token: &str, cookies: &Value) -> Result<Value> {
+        self.post("/v1/login/cookies", &json!({"token": token, "cookies": cookies})).await
     }
 }
 
@@ -592,11 +629,13 @@ mod tests {
         c.focus(&FocusTarget { page: Some("downloads".into()), job: Some(12), ..Default::default() }).await.unwrap();
         assert_eq!(seen.lock().unwrap()[1].href().as_deref(), Some("/downloads?t=12"));
         // 浏览器：宿主认出来的为准，认不出（空的、没给）时用插件自己报的
-        c.hello(Some("0.2.0"), Some("chrome"), Some("arc")).await.unwrap();
+        c.hello(Some("0.2.0"), Some("chrome"), Some("arc"), &Value::Null).await.unwrap();
         assert!(core.extension_status().connected);
         assert_eq!(core.extension_status().browser.as_deref(), Some("arc"));
-        c.hello(Some("0.2.0"), Some("chrome"), None).await.unwrap();
+        assert!(!core.extension_status().can_login());
+        c.hello(Some("0.2.0"), Some("chrome"), None, &json!(["login"])).await.unwrap();
         assert_eq!(core.extension_status().browser.as_deref(), Some("chrome"));
+        assert!(core.extension_status().can_login());
         c.post("/v1/hello", &json!({"version": "0.2.0", "browser": "edge", "detected": ""})).await.unwrap();
         assert_eq!(core.extension_status().browser.as_deref(), Some("edge"));
         let r = c.check(&crate::native_host::CheckReq { urls: vec!["https://nope.test/a.mp4".into()], page_url: None }).await.unwrap();
@@ -604,6 +643,11 @@ mod tests {
         assert_eq!(c.task_cancel(42).await.unwrap()["ok"], false);
         assert!(c.task_copy(42).await.is_err());
         assert!(c.job_action(42, JobAction::Cancel).await.is_err());
+        // 在浏览器里登录：没有桌面端登记（命令行、这个测试）时一律是「这次登录已经结束」，错误码转发过去还在
+        let e = c.login_begin("x").await.unwrap_err();
+        assert_eq!(crate::errors::code_in(&e), Some("LOGIN_GONE"));
+        let e = c.login_cookies("x", &json!([{"name": "a", "value": "b", "domain": ".example.com"}])).await.unwrap_err();
+        assert_eq!(crate::errors::code_in(&e), Some("LOGIN_GONE"));
     }
 
     #[test]

@@ -20,9 +20,13 @@
 //!   挡不上就不打开网站。
 //! - 判断登录成功：每秒读一次这个网站的 cookies，登录 cookie 出现（或者换了新的）就关窗、重试等着的任务。
 //!   人机验证没有固定的 cookie，等用户点「完成」。「取消」= 关窗，任务留在失败状态。
+//! - 在浏览器里登录（工具条上的按钮，只在登录时有）：内嵌网页用不了通行密钥和浏览器里存的密码（macOS 只给浏览器开放），
+//!   改用装了 Captae 插件的浏览器打开插件的过渡页 `popup/login.html#<令牌>`，插件报到、跳到登录页，登录好把这个网站的 cookies 交回来
+//!   （核心库 `login::Handoff`，这里的 `DesktopHandoff`）。有登录规则的网站看到浏览器里已经登录了就换掉存储里原来的、结束这一次；
+//!   没有规则的网站先记着，点「完成」时写进存储。
 
 use crate::App;
-use captae_core::login::{self, Cookie, How};
+use captae_core::login::{self, BrowserCookie, Cookie, How};
 use captae_core::tr;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -67,7 +71,7 @@ fn now_secs() -> i64 {
 pub fn allowed(webview: &str, cmd: &str) -> bool {
     match webview {
         "main" => true,
-        BAR => matches!(cmd, "login_bar_state" | "login_done" | "login_cancel" | "js_log"),
+        BAR => matches!(cmd, "login_bar_state" | "login_done" | "login_cancel" | "login_browser" | "login_show_extension" | "js_log"),
         // 网站那块，以及以后新加、没在这里登记的 webview：一律不许（默认拒绝，免得新窗口不小心拿到全部命令）
         _ => false,
     }
@@ -96,7 +100,30 @@ struct Session {
     secure: bool,
     /// 打开时已有的登录 cookie（名字=值）：出现新的才算登录成功（打开前就登录着的，等用户点「完成」）
     before: Vec<String>,
+    /// 网站那块打开的地址（在浏览器里登录时，浏览器里打开同一个）
+    target: String,
+    /// 在浏览器里登录（`login_browser`）：这一次的令牌、哪家浏览器。None = 在窗口里登录
+    via: Option<Via>,
+    /// 浏览器里的 Captae 插件没连上（没见过能用的插件、浏览器打不开，或者打开 10 秒还没来报到）：工具条换成说明
+    noext: bool,
+    /// 没有登录规则的网站：浏览器交来的最新一份 cookies，点「完成」时写进登录存储
+    picked: Vec<BrowserCookie>,
 }
+
+#[derive(Debug, Clone)]
+struct Via {
+    /// 一次性令牌（插件的过渡页拿着它来报到、交 cookies），每点一次「在浏览器里登录」换一个
+    token: String,
+    /// 浏览器的名字（Chrome、Arc……），工具条上说「在 Chrome 里登录好会自动带回来」
+    name: String,
+    /// 插件来报到过了
+    heard: bool,
+    /// 等了 `HEAR_WAIT` 还没来报到：工具条先说「插件没连上」，令牌照样留着，浏览器启动得慢、晚一点来报到时照样接上
+    late: bool,
+}
+
+/// 打开浏览器以后等插件来报到多久，过了就当插件没连上
+const HEAR_WAIT: Duration = Duration::from_secs(10);
 
 /// 登录窗口的状态（`app.manage`）
 #[derive(Default)]
@@ -180,6 +207,13 @@ fn bar_state(s: &Session) -> Value {
         "lang": captae_core::i18n::current().code(),
         // 有登录规则的网站：登录好会自己关窗
         "auto": s.kind == Kind::Login && login::site_by_id(&s.key).is_some(),
+        // 在浏览器里登录（验证没有：验证结果和 User-Agent、TLS 指纹绑在一起，浏览器里的拿回来用不了）
+        "browser": (s.kind == Kind::Login).then(|| match (&s.via, s.noext) {
+            (Some(v), _) if !v.late => json!({"state": "waiting", "name": v.name}),
+            // 等超时的（late）也算插件没连上：令牌还留着，晚到的报到会把它换回 waiting
+            (_, true) => json!({"state": "noext"}),
+            (_, false) => json!({"state": "ready"}),
+        }),
     })
 }
 
@@ -351,7 +385,7 @@ async fn on_store<T: Send + 'static>(app: &AppHandle, timeout: String, f: impl F
 mod wk {
     //! 只能在主线程调（WebKit 的规矩），结果从完成回调里交出去。
     use block2::RcBlock;
-    use captae_core::login::Cookie;
+    use captae_core::login::{BrowserCookie, Cookie};
     use objc2::rc::Retained;
     use objc2::MainThreadMarker;
     use objc2_foundation::{NSArray, NSHTTPCookie, NSOperatingSystemVersion, NSProcessInfo, NSUUID};
@@ -442,6 +476,104 @@ mod wk {
             }
         });
         unsafe { cs.getAllCookies(&block) };
+    }
+
+    /// 插件交来的浏览器 cookie → NSHTTPCookie。域名原样：`.youtube.com` 连子域名，`x.com` 只给这一个主机（和 `convert` 反过来）。
+    /// HttpOnly 没有公开的常量，键名就是「HttpOnly」（NSHTTPCookie 自己的 properties 里也是这么写的）。WebKit 不收的（缺名字、域名不对）返回 None
+    fn make(b: &BrowserCookie) -> Option<Retained<NSHTTPCookie>> {
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::{
+            NSDate, NSDictionary, NSHTTPCookieDomain, NSHTTPCookieExpires, NSHTTPCookieName, NSHTTPCookiePath, NSHTTPCookieSameSiteLax, NSHTTPCookieSameSitePolicy, NSHTTPCookieSameSiteStrict,
+            NSHTTPCookieSecure, NSHTTPCookieValue, NSString,
+        };
+        let c = &b.cookie;
+        let text = |s: &str| -> Retained<AnyObject> { Retained::into_super(Retained::into_super(NSString::from_str(s))) };
+        let http_only = NSString::from_str("HttpOnly");
+        unsafe {
+            let mut keys: Vec<&NSString> = vec![NSHTTPCookieName, NSHTTPCookieValue, NSHTTPCookieDomain, NSHTTPCookiePath];
+            let mut vals: Vec<Retained<AnyObject>> = vec![text(&c.name), text(&c.value), text(&c.domain), text(if c.path.is_empty() { "/" } else { &c.path })];
+            if c.secure {
+                keys.push(NSHTTPCookieSecure);
+                vals.push(text("TRUE"));
+            }
+            if c.http_only {
+                keys.push(&http_only);
+                vals.push(text("TRUE"));
+            }
+            if let Some(t) = c.expires {
+                keys.push(NSHTTPCookieExpires);
+                vals.push(Retained::into_super(Retained::into_super(NSDate::dateWithTimeIntervalSince1970(t as f64))));
+            }
+            let policy = match b.same_site.as_deref() {
+                Some("lax") => Some(NSHTTPCookieSameSiteLax),
+                Some("strict") => Some(NSHTTPCookieSameSiteStrict),
+                _ => None,
+            };
+            if let Some(p) = policy {
+                keys.push(NSHTTPCookieSameSitePolicy);
+                vals.push(text(&p.to_string()));
+            }
+            let refs: Vec<&AnyObject> = vals.iter().map(|v| &**v).collect();
+            let props = NSDictionary::from_slices(&keys, &refs);
+            NSHTTPCookie::cookieWithProperties(&props)
+        }
+    }
+
+    /// 写进一批 cookie（「在浏览器里登录」交回来的），全部写完交出写进了几个（WebKit 不收的跳过、记日志）
+    pub fn set(id: [u8; 16], cookies: Vec<BrowserCookie>, done: impl FnOnce(usize) + 'static) {
+        let Some(cs) = cookie_store(id) else { return done(0) };
+        let made: Vec<Retained<NSHTTPCookie>> = cookies
+            .iter()
+            .filter_map(|b| {
+                let c = make(b);
+                if c.is_none() {
+                    tracing::info!("登录存储没收下 cookie {}@{}", b.cookie.name, b.cookie.domain);
+                }
+                c
+            })
+            .collect();
+        let n = made.len();
+        if n == 0 {
+            return done(0);
+        }
+        let done: Rc<RefCell<Option<Box<dyn FnOnce(usize)>>>> = Rc::new(RefCell::new(Some(Box::new(done))));
+        let left = Rc::new(Cell::new(n));
+        for c in made {
+            let (left, done) = (left.clone(), done.clone());
+            let cb = RcBlock::new(move || {
+                left.set(left.get() - 1);
+                if left.get() == 0 {
+                    if let Some(f) = done.borrow_mut().take() {
+                        f(n);
+                    }
+                }
+            });
+            unsafe { cs.setCookie_completionHandler(&c, Some(&cb)) };
+        }
+    }
+}
+
+/// 「在浏览器里登录」交回来的 cookies 写进登录存储（任何线程都能调），返回写进了几个
+async fn set_cookies(app: &AppHandle, cookies: Vec<BrowserCookie>) -> anyhow::Result<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let id = store_id();
+        app.run_on_main_thread(move || {
+            wk::set(id, cookies, move |n| {
+                let _ = tx.send(n);
+            })
+        })?;
+        Ok(tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| anyhow::anyhow!(tr!("写登录存储超时")))??)
+    }
+    #[cfg(windows)]
+    return on_store(app, tr!("写登录存储超时"), move |pv, done| done(win::add_all(&pv.controller(), &cookies))).await;
+    #[cfg(target_os = "linux")]
+    return on_store(app, tr!("写登录存储超时"), move |pv, done| gtk::add_all(&pv.inner(), cookies, done)).await;
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    {
+        let _ = (app, cookies);
+        anyhow::bail!(tr!("这个系统还不支持在 Captae 里登录"))
     }
 }
 
@@ -1036,7 +1168,19 @@ pub async fn login_open(app: AppHandle, st: State<'_, App>, url: Option<String>,
         }
     }
     let gen = st_login.next.fetch_add(1, Ordering::SeqCst) + 1;
-    let s = Session { gen, key: key.clone(), kind, jobs, host: login::host_of(&target).unwrap_or_default(), secure: target.starts_with("https://"), before };
+    let s = Session {
+        gen,
+        key: key.clone(),
+        kind,
+        jobs,
+        host: login::host_of(&target).unwrap_or_default(),
+        secure: target.starts_with("https://"),
+        before,
+        target: target.clone(),
+        via: None,
+        noext: false,
+        picked: vec![],
+    };
     // 已经开着别的网站：换内容，原来等着的任务不再等（主窗口里取消「等登录」）
     let old = st_login.cur.lock().unwrap().replace(s.clone());
     if let Some(o) = old {
@@ -1148,16 +1292,29 @@ pub fn login_bar_state(app: AppHandle) -> Value {
 /// 「完成」：有登录规则的网站看一眼登录 cookie 在不在（在 = 登录了，不在 = 当成验证过），然后重试等着的任务、关窗
 #[tauri::command]
 pub async fn login_done(app: AppHandle) -> R<()> {
-    let (key, gen) = {
+    let (key, gen, picked) = {
         let st = app.state::<Login>();
-        let cur = st.cur.lock().unwrap();
-        match &*cur {
-            Some(s) => (s.key.clone(), s.gen),
+        let mut cur = st.cur.lock().unwrap();
+        match cur.as_mut() {
+            Some(s) => (s.key.clone(), s.gen, std::mem::take(&mut s.picked)),
             None => return Ok(()),
         }
     };
+    // 没有登录规则的网站在浏览器里登录过：浏览器交来的最新一份合并写进存储（不删原来的：用户也可能是在窗口里登录的）
+    // 一个都没写进去时不算「登录过」（不然记成登录了，下载照样要登录）
+    let mut from_browser = false;
+    if !picked.is_empty() {
+        match set_cookies(&app, picked).await {
+            Ok(n) => {
+                tracing::info!("在浏览器里登录：{key} 写进了浏览器里的 {n} 个 cookie");
+                from_browser = n > 0;
+            }
+            Err(err) => tracing::warn!("在浏览器里登录：{key} 的 cookie 没写进登录存储：{err:#}"),
+        }
+    }
     let how = match login::site_by_id(&key) {
         Some(_) if all_cookies(&app).await.is_ok_and(|c| login::logged_in(&key, &c, now_secs())) => How::Login,
+        None if from_browser => How::Login,
         _ => How::Verify,
     };
     // 先把这次调用的结果回给工具条，再关窗
@@ -1181,6 +1338,198 @@ pub fn login_cancel(app: AppHandle) -> R<()> {
         });
     }
     Ok(())
+}
+
+/// 「在浏览器里登录」（on = true）/「回到这里登录」（on = false），工具条上的按钮。
+/// on：用最近连上来的那家浏览器（插件报过会在浏览器里登录的）打开插件的过渡页 `popup/login.html#<令牌>`，
+/// 插件来报到以后跳到登录页，登录好把这个网站的 cookies 交回来（`DesktopHandoff`）。
+/// 从没见过能用的插件、浏览器打不开、`HEAR_WAIT` 里没来报到：工具条换成「插件没连上」。off：回到窗口里登录，令牌作废
+#[tauri::command]
+pub async fn login_browser(app: AppHandle, st: State<'_, App>, on: bool) -> R<()> {
+    let ext = st.core.extension_status();
+    // 插件报的浏览器（宿主认出来的优先，见 api.rs 的 hello）→ 浏览器表里的那一家（名字、怎么打开）
+    let pick = ext.can_login().then(|| ext.browser.clone()).flatten().map(|id| {
+        let b = captae_core::native_host::browsers(&captae_core::native_host::home_dir()).into_iter().find(|b| b.id == id);
+        (id, b)
+    });
+    let token: String = {
+        use rand::Rng;
+        let mut r = rand::rng();
+        (0..16).map(|_| format!("{:02x}", r.random::<u8>())).collect()
+    };
+    let snap = {
+        let login = app.state::<Login>();
+        let mut cur = login.cur.lock().unwrap();
+        let Some(s) = cur.as_mut().filter(|s| s.kind == Kind::Login) else { return Ok(()) };
+        s.picked.clear();
+        match (&pick, on) {
+            (_, false) => {
+                s.via = None;
+                s.noext = false;
+            }
+            (None, true) => {
+                s.via = None;
+                s.noext = true;
+            }
+            (Some((id, b)), true) => {
+                s.via = Some(Via { token: token.clone(), name: b.as_ref().map(|b| b.name.to_string()).unwrap_or_else(|| id.clone()), heard: false, late: false });
+                s.noext = false;
+            }
+        }
+        s.clone()
+    };
+    push_bar(&app, &snap);
+    let (Some((id, b)), true) = (pick, on) else {
+        if on {
+            tracing::info!("在浏览器里登录：没见过能在浏览器里登录的插件（{:?} {:?}）", ext.browser, ext.caps);
+        }
+        return Ok(());
+    };
+    let url = format!("chrome-extension://{}/popup/login.html#{token}", captae_core::native_host::CHROME_EXTENSION_ID);
+    tracing::info!("在浏览器里登录：用 {id} 打开插件的过渡页（{}）", snap.key);
+    // 开发调试：实测脚本从日志里拿到地址，在测试浏览器里打开（不经过系统的「用这个浏览器打开」）。正式版不记令牌
+    #[cfg(debug_assertions)]
+    tracing::info!(target: "login-test", "handoff-url {url}");
+    // 开发调试：设了 CAPTAE_TEST_NO_BROWSER 时不真的去打开浏览器（实测脚本自己在测试浏览器里开上面那个地址，免得系统拉起别的浏览器）
+    #[cfg(debug_assertions)]
+    let skip = std::env::var_os("CAPTAE_TEST_NO_BROWSER").is_some();
+    #[cfg(not(debug_assertions))]
+    let skip = false;
+    let opened = if skip { Ok(()) } else { tauri::async_runtime::spawn_blocking(move || crate::open_browser::open(&id, b.as_ref(), &url)).await.map_err(e)? };
+    let gen = snap.gen;
+    if let Err(err) = opened {
+        tracing::info!("在浏览器里登录：浏览器打不开：{err}");
+        give_up_browser(&app, gen, &token, false);
+        return Ok(());
+    }
+    // 插件一直没来报到（没装、被关掉了、浏览器里装的是旧版）：当成没连上。令牌留着：浏览器冷启动、恢复一堆标签页时可能要十几秒，晚到的照样接
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(HEAR_WAIT).await;
+        give_up_browser(&a, gen, &token, true);
+    });
+    Ok(())
+}
+
+/// 这一次还在等这个令牌、插件还没来报到：不等了，工具条换成「插件没连上」。
+/// keep：令牌留着（等超时了：晚到的报到照样接，工具条再换回来）；不留（浏览器打不开）就作废
+fn give_up_browser(app: &AppHandle, gen: u64, token: &str, keep: bool) {
+    let snap = {
+        let st = app.state::<Login>();
+        let mut cur = st.cur.lock().unwrap();
+        let Some(s) = cur.as_mut().filter(|s| s.gen == gen && s.via.as_ref().is_some_and(|v| v.token == token && !v.heard)) else { return };
+        tracing::info!("在浏览器里登录：插件没来报到，当成没连上（{}）", s.key);
+        match s.via.as_mut() {
+            Some(v) if keep => v.late = true,
+            _ => s.via = None,
+        }
+        s.noext = true;
+        s.clone()
+    };
+    push_bar(app, &snap);
+}
+
+/// 工具条说明里的「浏览器插件」：主窗口跳到「浏览器插件」页（看插件装没装、连没连上），拿到前面
+#[tauri::command]
+pub fn login_show_extension(app: AppHandle) {
+    crate::show_main(&app);
+    crate::go_to(&app, "/extension");
+}
+
+/// 「在浏览器里登录」的桌面端这一头（核心库 `login::Handoff`，本机接口 /v1/login/*，插件经宿主转过来）
+pub struct DesktopHandoff(pub AppHandle);
+
+impl DesktopHandoff {
+    /// 拿着这个令牌的那一次（还在等浏览器）：(网站代号, 第几次)
+    fn session_of(&self, token: &str) -> anyhow::Result<(String, u64)> {
+        let st = self.0.state::<Login>();
+        let cur = st.cur.lock().unwrap();
+        match cur.as_ref() {
+            Some(s) if !token.is_empty() && s.via.as_ref().is_some_and(|v| v.token == token) => Ok((s.key.clone(), s.gen)),
+            _ => Err(login::handoff_gone()),
+        }
+    }
+}
+
+impl login::Handoff for DesktopHandoff {
+    fn begin(&self, token: String) -> Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send + 'static>> {
+        let r = self.session_of(&token).map(|(key, gen)| {
+            let st = self.0.state::<Login>();
+            let mut url = String::new();
+            // 等超时以后才来报到的（浏览器启动得慢）：工具条从「插件没连上」换回「等着」
+            let mut back = None;
+            if let Some(s) = st.cur.lock().unwrap().as_mut().filter(|s| s.gen == gen) {
+                if let Some(v) = s.via.as_mut() {
+                    v.heard = true;
+                    if std::mem::take(&mut v.late) {
+                        s.noext = false;
+                        back = Some(s.clone());
+                    }
+                }
+                url = s.target.clone();
+            }
+            if let Some(snap) = back {
+                push_bar(&self.0, &snap);
+            }
+            tracing::info!("在浏览器里登录：插件来报到了（{key}）");
+            // name 按 Captae 现在的语言（插件的界面跟 Captae 同一种语言）
+            json!({"site": key, "name": captae_core::i18n::dynamic(&login::key_name(&key)), "url": url, "domains": login::handoff_domains(&key)})
+        });
+        Box::pin(async move { r })
+    }
+
+    fn cookies(&self, token: String, cookies: Vec<BrowserCookie>) -> Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send + 'static>> {
+        let app = self.0.clone();
+        let found = self.session_of(&token);
+        Box::pin(async move {
+            let (key, gen) = found?;
+            let got = login::keep_related(cookies, &login::handoff_domains(&key));
+            // 没有登录规则的网站：看不出登没登录，先记着，用户回来点「完成」时写进存储
+            if login::site_by_id(&key).is_none() {
+                let st = app.state::<Login>();
+                if let Some(s) = st.cur.lock().unwrap().as_mut().filter(|s| s.gen == gen) {
+                    s.picked = got;
+                }
+                return Ok(json!({"done": false}));
+            }
+            let plain: Vec<Cookie> = got.iter().map(|b| b.cookie.clone()).collect();
+            if !login::logged_in(&key, &plain, now_secs()) {
+                return Ok(json!({"done": false}));
+            }
+            // 浏览器里已经登录了：先删掉登录存储里这个网站原来的（免得两个账号的 cookies 混在一起），再换上浏览器里的，结束这一次。
+            // 原来的先记下：浏览器的写不进去（某个系统的存储不收）时放回去，不把窗口里原有的登录弄丢、也不把没写进去说成登录好了
+            let domains = login::handoff_domains(&key);
+            let old: Vec<BrowserCookie> = all_cookies(&app)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|c| c.writable() && domains.iter().any(|d| c.related_to(d)))
+                .map(|cookie| BrowserCookie { cookie, same_site: None })
+                .collect();
+            let removed = delete_cookies(&app, domains.clone()).await?;
+            let n = match set_cookies(&app, got).await {
+                Ok(n) => n,
+                Err(err) => {
+                    tracing::warn!("在浏览器里登录：{key} 的 cookie 写登录存储出错：{err:#}");
+                    0
+                }
+            };
+            // 写完回读核对：登录 cookie 真的在存储里了才算登录好
+            if !all_cookies(&app).await.is_ok_and(|c| login::logged_in(&key, &c, now_secs())) {
+                let _ = delete_cookies(&app, domains).await;
+                let back = set_cookies(&app, old).await.unwrap_or(0);
+                tracing::warn!("在浏览器里登录：{key} 写进 {n} 个以后存储里还是没有登录 cookie，放回了原来的 {back} 个（删掉的是 {removed} 个），接着等");
+                // 回 done: false：插件记下这一份、不再重复交，浏览器里的 cookie 再变时才交
+                return Ok(json!({"done": false}));
+            }
+            tracing::info!("在浏览器里登录：{key} 换上了浏览器里的 {n} 个 cookie（删掉原来的 {removed} 个）");
+            end(&app, End::Done(How::Login), Some(gen));
+            // 用户这时在浏览器里：把 Captae 拿回前面，看得到任务接着下了
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || crate::show_main(&a));
+            Ok(json!({"done": true}))
+        })
+    }
 }
 
 /// 主窗口销毁（退出）时把登录窗口（和读登录存储用的隐藏窗口）也关掉，不然应用退不出去
@@ -1291,9 +1640,9 @@ pub fn debug_hooks(app: AppHandle, data: std::path::PathBuf) {
                     expires: c["expires"].as_i64(),
                 };
                 #[cfg(windows)]
-                let r = on_store(&app, tr!("读登录存储超时"), move |pv, done| done(win::add(&pv.controller(), &ck))).await;
+                let r = on_store(&app, tr!("读登录存储超时"), move |pv, done| done(win::add(&pv.controller(), &ck, None))).await;
                 #[cfg(target_os = "linux")]
-                let r = on_store(&app, tr!("读登录存储超时"), move |pv, done| gtk::add(&pv.inner(), &ck, done)).await;
+                let r = on_store(&app, tr!("读登录存储超时"), move |pv, done| gtk::add(&pv.inner(), &ck, None, done)).await;
                 tracing::info!(target: "login-test", "setCookie: {:?}", r.map_err(|e| e.to_string()));
             }
             if let Some(u) = v["pageRead"].as_str() {
@@ -1353,6 +1702,9 @@ mod tests {
         }
         // 工具条：只能调自己那几个
         assert!(allowed(BAR, "login_done") && allowed(BAR, "login_cancel") && allowed(BAR, "login_bar_state"));
+        assert!(allowed(BAR, "login_browser") && allowed(BAR, "login_show_extension"));
+        // 网站那块、读存储的那块不能切到浏览器里登录
+        assert!(!allowed(SITE, "login_browser") && !allowed(STORE, "login_show_extension"));
         for c in ["boot", "add_job", "login_open", "login_logout", "set_settings", "library_query"] {
             assert!(!allowed(BAR, c), "{c}");
         }
@@ -1400,7 +1752,7 @@ mod tests {
 
     #[test]
     fn titles() {
-        let s = |key: &str, kind| Session { gen: 1, key: key.into(), kind, jobs: vec![], host: String::new(), secure: true, before: vec![] };
+        let s = |key: &str, kind| Session { gen: 1, key: key.into(), kind, jobs: vec![], host: String::new(), secure: true, before: vec![], target: String::new(), via: None, noext: false, picked: vec![] };
         assert_eq!(title_of(&s("youtube", Kind::Login)), "登录 YouTube");
         assert_eq!(title_of(&s("douyin", Kind::Verify)), "在抖音验证");
         assert_eq!(title_of(&s("host:example.com", Kind::Verify)), "在 example.com 验证");

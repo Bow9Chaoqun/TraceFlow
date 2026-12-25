@@ -40,3 +40,14 @@
   overflow: hidden;
   line-height: 1.4;
 }
+/* 「插件没连上」时说明里的「浏览器插件」：点了跳到主窗口的插件页。和说明同样大小，不另起一行 */
+.cp-loginpage .cp-loginfoot .cp-link {
+  font-size: inherit;
+  line-height: inherit;
+}
+/* 窄窗口（三个按钮时）：中间那句话挤得只剩一两个字，不如不显示，下面的说明照样在 */
+@media (max-width: 640px) {
+  .cp-loginpage .cp-loginbar .msg {
+    display: none;
+  }
+}

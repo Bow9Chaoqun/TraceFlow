@@ -616,6 +616,61 @@ pub trait Store: Send + Sync + 'static {
     fn cookies(&self, domains: Vec<String>) -> futures_util::future::BoxFuture<'static, Result<Vec<Cookie>>>;
 }
 
+// ------------------------------------------------------------------ 在浏览器里登录
+
+/// 「在浏览器里登录」（登录窗口工具条上的按钮，docs/DESIGN.md 5.1）：Captae 的内嵌网页用不了通行密钥和浏览器里存的密码
+/// （macOS 只给拿到授权的浏览器开放通行密钥，密码自动填充是 Safari 自己的），所以改在装了 Captae 插件的浏览器里登录，
+/// 插件把浏览器里这个网站的 cookies 交回来，桌面端写进登录存储。
+///
+/// 登录窗口在桌面端，由桌面端实现、启动时登记（命令行、MCP 自己起的进程没有，这时插件收到 `LOGIN_GONE`）。
+/// 令牌是桌面端每次切到浏览器时新生成的，只认最新的一个；插件只能拿令牌来问，不能自己发起
+pub trait Handoff: Send + Sync + 'static {
+    /// 插件的过渡页拿着令牌来报到：回 `{site, name, url, domains}`（要打开的登录页、要交哪些域名的 cookies）
+    fn begin(&self, token: String) -> futures_util::future::BoxFuture<'static, Result<serde_json::Value>>;
+    /// 插件交来浏览器里这几个域名的 cookies（整份，不是变了的那几个）：回 `{done}`，done 为真表示这一次已经登录好、结束了
+    fn cookies(&self, token: String, cookies: Vec<BrowserCookie>) -> futures_util::future::BoxFuture<'static, Result<serde_json::Value>>;
+}
+
+static HANDOFF: std::sync::RwLock<Option<Arc<dyn Handoff>>> = std::sync::RwLock::new(None);
+
+/// 桌面端启动时登记
+pub fn set_handoff(h: Arc<dyn Handoff>) {
+    *HANDOFF.write().unwrap() = Some(h);
+}
+
+pub fn handoff() -> Option<Arc<dyn Handoff>> {
+    HANDOFF.read().unwrap().clone()
+}
+
+/// 令牌对不上（这一次已经结束、点了「回到这里登录」、换了别的网站，或者 Captae 重新打开过）
+pub fn handoff_gone() -> anyhow::Error {
+    crate::errors::coded("LOGIN_GONE", crate::tr!("这次登录已经结束了"))
+}
+
+/// 插件交来的浏览器 cookie：`chrome.cookies.getAll` 的结果原样传过来，比 [`Cookie`] 多一个 SameSite（写进登录存储时照原样）
+#[derive(Debug, Clone, Deserialize)]
+pub struct BrowserCookie {
+    #[serde(flatten)]
+    pub cookie: Cookie,
+    /// no_restriction / lax / strict / unspecified
+    #[serde(default, rename = "sameSite")]
+    pub same_site: Option<String>,
+}
+
+/// 「在浏览器里登录」要从浏览器拿哪些域名的 cookies：这个网站的域名，加上退出时也要清的（YouTube 是用 Google 账号登录的，google.com 的也要）
+pub fn handoff_domains(key: &str) -> Vec<String> {
+    let mut v = key_domains(key);
+    if let Some(s) = site_by_id(key) {
+        v.extend(s.logout_also.iter().map(|d| d.to_string()));
+    }
+    v
+}
+
+/// 只留和这些域名有关的、能安全写进存储的（插件那边已经按域名挑过，这里再挑一次：桌面端只信自己定的域名）
+pub fn keep_related(cookies: Vec<BrowserCookie>, domains: &[String]) -> Vec<BrowserCookie> {
+    cookies.into_iter().filter(|c| c.cookie.writable() && domains.iter().any(|d| c.cookie.related_to(d))).collect()
+}
+
 /// 桌面端从 WebView2 读到的、网站那块实际用的 User-Agent（Windows 上不改它，见 [`login_user_agent`]）
 static LOGIN_UA: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
@@ -1282,5 +1337,28 @@ mod tests {
         assert!(ck("cf_clearance", "b", ".example.com").related_to("video.example.com"));
         assert!(!ck("a", "b", "example.com").related_to("video.example.com"));
         assert!(host_under("a.b.example.com", "example.com") && !host_under("badexample.com", "example.com"));
+    }
+
+    /// 在浏览器里登录：插件原样交来 chrome.cookies.getAll 的结果，桌面端只留这个网站的
+    #[test]
+    fn browser_cookies_for_handoff() {
+        let raw = serde_json::json!([
+            {"name": "SAPISID", "value": "v1", "domain": ".youtube.com", "path": "/", "secure": true, "httpOnly": false, "hostOnly": false,
+             "expirationDate": 4102444800.5, "sameSite": "unspecified", "session": false, "storeId": "0"},
+            {"name": "SID", "value": "v2", "domain": ".google.com", "path": "/", "secure": true, "httpOnly": true, "hostOnly": false, "sameSite": "lax"},
+            {"name": "x", "value": "v3", "domain": ".evil.example", "path": "/"},
+            {"name": "bad", "value": "a\nb", "domain": ".youtube.com"},
+        ]);
+        let v: Vec<BrowserCookie> = serde_json::from_value(raw).unwrap();
+        assert_eq!(v[0].cookie.expires, Some(4_102_444_800));
+        assert_eq!(v[1].same_site.as_deref(), Some("lax"));
+        assert!(v[1].cookie.http_only && v[1].cookie.expires.is_none());
+        // YouTube 连 Google 的一起要；别的域名、写不进存储的不要
+        let d = handoff_domains("youtube");
+        assert!(d.contains(&"youtube.com".to_string()) && d.contains(&"google.com".to_string()));
+        let kept: Vec<String> = keep_related(v, &d).into_iter().map(|c| c.cookie.name).collect();
+        assert_eq!(kept, ["SAPISID", "SID"]);
+        assert_eq!(handoff_domains("host:video.example.com"), ["video.example.com"]);
+        assert_eq!(crate::errors::code_in(&handoff_gone()), Some("LOGIN_GONE"));
     }
 }

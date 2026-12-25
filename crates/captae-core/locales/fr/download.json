@@ -378,5 +378,36 @@
   "这段文字里有{n}个链接，一次给一个": {
     "one": "Ce texte contient {n} lien. Donnez-les un par un",
     "other": "Ce texte contient {n} liens. Donnez-les un par un"
-  }
+  },
+  "{site} 的 {n} 张图": {
+    "one": "{n} image de {site}",
+    "other": "{n} images de {site}"
+  },
+  "这是图集，一共 {n} 张，其中 {live} 张是实况": {
+    "one": "C’est une publication d’images avec {n} image. Live Photos : {live}",
+    "other": "C’est une publication d’images avec {n} images. Live Photos : {live}"
+  },
+  "这是图集，一共 {n} 张": {
+    "one": "C’est une publication d’images avec {n} image",
+    "other": "C’est une publication d’images avec {n} images"
+  },
+  "这条帖子现在读出来不是图集了，重新粘一次链接试试": "Cette publication n’est plus reconnue comme une publication d’images. Essayez de recoller le lien",
+  "重新下没下成的 {n} 张": {
+    "one": "Nouveau téléchargement de {n} image manquante",
+    "other": "Nouveau téléchargement de {n} images manquantes"
+  },
+  "这条帖子的图一张都没下成，过一会儿再试": "Aucune image de cette publication n’a été téléchargée. Réessayez dans un moment",
+  "{n} 张没下成，可以点「重试」只下这几张": {
+    "one": "{n} image n’a pas été téléchargée. Cliquez sur Réessayer pour la télécharger seule",
+    "other": "{n} images n’ont pas été téléchargées. Cliquez sur Réessayer pour ne télécharger qu’elles"
+  },
+  "这是图集，没有视频，用不着试看片段": "C’est une publication d’images sans vidéo, il n’y a rien à prévisualiser",
+  "图集 · {n} 张": {
+    "one": "Publication d’images · {n} image",
+    "other": "Publication d’images · {n} images"
+  },
+  "这是图集，预设里下载之后的步骤不做": "C’est une publication d’images : les étapes du préréglage après le téléchargement sont ignorées",
+  "小红书说这条笔记暂时看不了：可能已经删了，或者链接不完整，用 App 里「分享」复制的完整链接试试": "RedNote indique que cette note est indisponible pour le moment. Elle a peut-être été supprimée, ou le lien est incomplet. Essayez le lien complet copié depuis Partager dans l’app",
+  "{title} · 实况": "{title} · Live Photo",
+  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "Ce fichier est déjà dans le dossier d’enregistrement (téléchargé auparavant) ; il n’a pas été retéléchargé"
 }

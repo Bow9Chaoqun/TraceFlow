@@ -801,7 +801,7 @@ mod tests {
         testkit::fake(&bin,"ffprobe",&format!("echo '{probe}'"),&format!("Write-Output '{probe}'"));
         let ff = testkit::fake(&bin,"ffmpeg","exit 1","exit 1");
         core.patch_settings(&serde_json::json!({"ffmpegPath":ff,"autoUpdate":false})).unwrap();
-        core.note_extension(Some("0.3.2".into()),Some("chrome".into()));
+        core.note_extension(Some("0.3.2".into()),Some("chrome".into()),vec![]);
         let url = "https://www.tiktok.com/@author/video/7712823127293709590";
         for request in [
             crate::AddRequest {url:"https://v16-webapp-prime.tiktok.com/video/tos/expired.mp4".into(),page_url:Some(url.into()), ..Default::default()},
@@ -844,7 +844,7 @@ mod tests {
     async fn browser_job_recovers_automatically_then_stops_for_verification() {
         let d=tempfile::tempdir().unwrap();
         let core=Core::open(crate::Options {paths:Paths::portable(d.path()),sidecar_dir:None,restore:false}).await.unwrap();
-        core.note_extension(Some("0.3.4".into()),Some("chrome".into()));
+        core.note_extension(Some("0.3.4".into()),Some("chrome".into()),vec![]);
         let job=core.add(crate::AddRequest {url:"https://www.tiktok.com/@fixture/video/123".into(),..Default::default()}).unwrap();
         async fn claim(core:&Core)->serde_json::Value {
             tokio::time::timeout(std::time::Duration::from_secs(10),async {

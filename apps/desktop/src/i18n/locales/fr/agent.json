@@ -334,5 +334,7 @@
   "字幕语言": "Langue des sous-titres",
   "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Non vérifié signifie que le contrôle reste à faire ; non activé signifie que la plateforme doit être configurée.",
   "正在读取…": "Chargement…",
-  "没有开始下载": "Impossible de démarrer le téléchargement"
+  "没有开始下载": "Impossible de démarrer le téléchargement",
+  "搜字幕里说的话": "Rechercher ce qui est dit dans les sous-titres",
+  "读一条素材的逐句字幕": "Lire les sous-titres d’un élément ligne par ligne"
 }

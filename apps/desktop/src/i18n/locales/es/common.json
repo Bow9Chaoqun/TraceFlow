@@ -41,7 +41,6 @@
   },
   "还要 1 小时以上": "Queda más de una hora",
   "微信视频号": "WeChat Channels",
-  "暂不支持，这次还下不了": "Aún no es compatible",
   "{site} 视频": "Vídeo de {site}",
   "会自动选最清晰的版本": "Elige automáticamente la mejor calidad",
   "在线视频（M3U8）": "Vídeo en streaming (M3U8)",
@@ -140,6 +139,14 @@
   "登录好以后点「完成」": "Inicia sesión y haz clic en “Listo”",
   "验证在{site}自己的网页里完成，Captae 不会替你点。验证结果只留在这台电脑上，在「设置 › 已登录的网站」里可以清除。": "La verificación se hace en la propia página de {site}; Captae no hace clic por ti. El resultado solo se guarda en este equipo y puedes borrarlo en “Ajustes › Sitios con sesión iniciada”.",
   "账号密码直接交给{site}，Captae 看不到。登录状态只留在这台电脑上，在「设置 › 已登录的网站」里随时可以退出。": "Tu usuario y contraseña van directamente a {site}; Captae no puede verlos. Tu sesión solo se guarda en este equipo y puedes cerrarla cuando quieras en “Ajustes › Sitios con sesión iniciada”.",
+  "在浏览器里登录": "Iniciar sesión en el navegador",
+  "回到这里登录": "Iniciar sesión aquí",
+  "在{browser}里登录好会自动带回来": "Inicia sesión en {browser}; Captae lo recogerá automáticamente",
+  "在{browser}里登录好以后，回到这里点「完成」": "Inicia sesión en {browser} y luego vuelve aquí y haz clic en “Listo”",
+  "浏览器里的 Captae 插件没有连上": "La extensión de Captae en el navegador no está conectada",
+  "要用通行密钥或浏览器里存的密码，点「在浏览器里登录」。账号密码直接交给{site}，Captae 看不到。": "Para usar una llave de acceso o una contraseña guardada en el navegador, haz clic en “Iniciar sesión en el navegador”. Tu usuario y contraseña van directamente a {site}; Captae no puede verlos.",
+  "已经在{browser}里打开登录页，通行密钥和存好的密码都能用。登录状态只交给这台电脑上的 Captae。": "La página de inicio de sesión está abierta en {browser}, donde funcionan las llaves de acceso y las contraseñas guardadas. Tu sesión solo llega a Captae en este equipo.",
+  "在「<link>浏览器插件</link>」页里装好插件、确认它开着，再点一次「在浏览器里登录」。": "Instala la extensión en la página “<link>Extensión del navegador</link>”, comprueba que esté activada y vuelve a hacer clic en “Iniciar sesión en el navegador”.",
   "加密连接": "Conexión cifrada",
   "这个网页没有加密，别在这里输密码": "Esta página no está cifrada; no escribas tu contraseña aquí",
   "取消": "Cancelar",
@@ -191,5 +198,41 @@
   },
   "没有检查成": "No se pudo comprobar",
   "已经是最新的": "Ya está actualizado",
-  "打开": "Abrir"
+  "打开": "Abrir",
+  "这一版有什么新内容": "Novedades de esta versión",
+  "从 {from} 到 {to} 的新内容": "Novedades de {from} a {to}",
+  "在网页上看完整说明": "Notas completas en la web",
+  "好的": "Vale",
+  "松手放进素材库": "Suelta para añadir a la biblioteca",
+  "松手开始下载": "Suelta para descargar",
+  "视频、声音和图片；文件留在原来的位置": "Vídeos, audio e imágenes. Los archivos se quedan donde están",
+  "放进素材库{n}个": {
+    "one": "Se añadió {n} elemento a la biblioteca",
+    "other": "Se añadieron {n} elementos a la biblioteca"
+  },
+  "{n}个已经在素材库里了": {
+    "one": "{n} ya estaba en la biblioteca",
+    "other": "{n} ya estaban en la biblioteca"
+  },
+  "{n}个不是视频、声音或图片，跳过了": {
+    "one": "Se omitió {n} que no es vídeo, audio ni imagen",
+    "other": "Se omitieron {n} que no son vídeos, audio ni imágenes"
+  },
+  "已经在素材库里了": "Ya está en la biblioteca",
+  "没有放进素材库": "No se añadió nada a la biblioteca",
+  "正在放进素材库": "Añadiendo a la biblioteca",
+  "{n}个文件夹打不开": {
+    "one": "No se pudo abrir {n} carpeta",
+    "other": "No se pudieron abrir {n} carpetas"
+  },
+  "一次最多放 500 个，剩下的再拖一次": "Hasta 500 a la vez. Suelta de nuevo para el resto",
+  "拖进来的东西里没有视频、声音或图片": "Lo que soltaste no tiene vídeos, audio ni imágenes",
+  "只认分享出来的链接（weixin.qq.com/sph/…）": "Se está leyendo otro enlace de Channels. Este va después",
+  "订阅": "Suscripciones",
+  "{title}有{n}个新视频": {
+    "one": "{title} tiene {n} vídeo nuevo",
+    "other": "{title} tiene {n} vídeos nuevos"
+  },
+  "一次太多，没有自动下载，去「订阅」里挑着下": "Demasiados a la vez para descargarlos automáticamente. Elige los que quieras en Suscripciones",
+  "暂不支持，这次还下不了": "Aún no es compatible"
 }

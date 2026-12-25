@@ -242,6 +242,8 @@ pub enum Probed {
     Video { info: MediaInfo, raw: Value, playlist: Option<PlaylistRef>, extra: Vec<String> },
     /// 播放列表、多视频帖子：等用户选条目。`id` 是列表本身的编号（Instagram 多图帖子是帖子的短编号，插件拿它比对是不是这条帖子）
     List { title: Option<String>, entries: Vec<Entry>, id: Option<String> },
+    /// 图集（小红书图文笔记、抖音图集）：不走 yt-dlp，engine/gallery.rs 一张一张下
+    Gallery(crate::engine::gallery::Gallery),
 }
 
 pub fn is_youtube(url: &str) -> bool {
@@ -490,7 +492,13 @@ pub async fn probe_url(tools: &Toolbox, http: &reqwest::Client, r: &ProbeReq<'_>
         tracing::info!("10 分钟内读过 {}，直接用上次读到的信息", r.url);
         return Ok(v);
     }
-    let v = probe_url_uncached(tools, http, r).await?;
+    let v = match probe_url_uncached(tools, http, r).await {
+        // 小红书的图文笔记：没有 Captae 里的小红书登录状态时交给了 yt-dlp，它只会说是图片帖；登录了 Captae 就能下（xiaohongshu.rs）
+        Err(f) if f.reason.as_deref() == Some("image_post") && (crate::xiaohongshu::note_id(r.url).is_some() || crate::xiaohongshu::is_short(r.url)) => {
+            return Err(errors::by_code(errors::ErrorCode::NeedLogin, r.url, format!("xiaohongshu image note needs sign-in in Captae: {}", f.raw)));
+        }
+        x => x?,
+    };
     if let Some(k) = key {
         probe_remember(k, &v);
     }
@@ -509,7 +517,11 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
         }
         None => crate::detect::canonical(r.url),
     };
-    // 抖音的视频：yt-dlp 读不了，从看不见的网页里读（只有桌面端有，见 douyin.rs）
+    // 小红书的图文笔记：读网页里的笔记数据，读成图集（xiaohongshu.rs）；视频笔记照旧交给 yt-dlp
+    if let Some(res) = crate::xiaohongshu::probe(http, &start, r.auth.map(|a| a.jar()).as_ref()).await {
+        return res.map(Probed::Gallery);
+    }
+    // 抖音的视频、图集：yt-dlp 读不了，从看不见的网页里读（只有桌面端有，见 douyin.rs）
     if let Some(res) = crate::douyin::probe(http, &start, r.note).await {
         return res;
     }
@@ -546,6 +558,7 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
                     };
                     return Ok(Probed::Video { info, raw, playlist, extra });
                 }
+                Interp::Done(g @ Probed::Gallery(_)) => return Ok(g),
                 Interp::Done(Probed::List { title, mut entries, id }) => {
                     if bilibili_parts(&url) {
                         name_bilibili_parts(http, &url, &mut entries).await;
@@ -1217,10 +1230,6 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     let (auth_args, _cookies) = ctx.auth.ytdlp()?;
     let mut c = ctx.tools.command(Tool::YtDlp)?;
     c.args(&args).args(auth_args);
-    // 交给安装包里的 aria2c 下载时，aria2c 继承 yt-dlp 的环境变量：一样告诉它 OpenSSL 模块在哪（见 tools::aria2_modules）
-    if let Some(m) = aria.as_deref().and_then(crate::tools::aria2_modules) {
-        c.env("OPENSSL_MODULES", m);
-    }
     match info_json {
         Some(p) => c.arg("--load-info-json").arg(p),
         None => c.arg(url),
@@ -1253,6 +1262,9 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut file: Option<PathBuf> = None;
     let mut merging_logged = false;
+    // 一行进度都没有：yt-dlp 看到保存位置里已经有同名的成品，直接跳过（它这时什么都不打印，只给出路径），见下面 reused
+    let mut saw_progress = false;
+    let started = std::time::SystemTime::now();
     let mut lines = BufReader::new(stdout).lines();
     // 录直播点了「停止并保存」：给 yt-dlp 发 SIGINT（Windows 是往它的控制台发 Ctrl-C，见 tools::interrupt），让它自己收尾，最多等到这个时刻
     let mut stop_by: Option<tokio::time::Instant> = None;
@@ -1285,6 +1297,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         let Some(l) = next else { break };
         match parse_line(&l) {
             Line::Progress { status, got, total, fmt } => {
+                saw_progress = true;
                 let e = per_fmt.entry(fmt).or_insert((0.0, 0.0));
                 e.0 = got;
                 if let Some(t) = total {
@@ -1363,6 +1376,12 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         return Err(errors::classify(&stderr, url).into());
     }
     let path = file.ok_or_else(|| anyhow!(tr!("yt-dlp 没有返回文件路径")))?;
+    // 同一个链接下到同一个文件夹、成品已经在了：yt-dlp 不重下，直接给出那个文件（0.4.0 起就这样）。
+    // 原来任务记录里什么都没写，零点几秒就「完成」，看着像出错（0.5.0 发版前 Devin Windows BL2）：写一句说清楚。
+    // 用了 --no-mtime，这次写出来的文件修改时间一定在开始之后，所以早于开始的就是原来就在的
+    if !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started) {
+        ctx.h.update(|j| j.log(tr!("保存位置里已经有这个文件（之前下过），没有重新下载，直接用它")));
+    }
     Ok(Output { path, format_done: true })
 }
 

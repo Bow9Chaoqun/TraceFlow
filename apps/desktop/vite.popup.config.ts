@@ -1,4 +1,4 @@
-// 浏览器插件的工具栏面板和「用 AI 复刻成可改的工程」页（ai.html）：React 19 + affectUI 免费组件，和桌面端共用组件、theme.css 的变量和 parts。
+// 浏览器插件的工具栏面板、「用 AI 复刻成可改的工程」页（ai.html）和「在浏览器里登录」的过渡页（login.html）：React 19 + affectUI 免费组件，和桌面端共用组件、theme.css 的变量和 parts。
 // 正式构建（npm run build:popup）输出到 extension/popup/，构建产物提交进仓库：插件文件夹拿来就能加载，不用再构建。
 //   - base 用相对路径（chrome-extension://<id>/popup/…）；文件名不带哈希，每次构建只有真正改了的文件会变
 //   - 插件页面的 CSP 不许内联脚本：关掉 modulepreload 的内联补丁
@@ -27,10 +27,15 @@ export default defineConfig(({ mode }) => ({
           modulePreload: { polyfill: false },
           chunkSizeWarningLimit: 1000,
           rollupOptions: {
-            // 两个页面：工具栏面板（index.html）、「用 AI 复刻成可改的工程」（ai.html，插件里的标签页）
-            input: { popup: fileURLToPath(new URL("./src/extension-popup/index.html", import.meta.url)), ai: fileURLToPath(new URL("./src/extension-popup/ai.html", import.meta.url)) },
+            // 三个页面：工具栏面板（index.html）、「用 AI 复刻成可改的工程」（ai.html）、「在浏览器里登录」的过渡页（login.html，Captae 的登录窗口用浏览器打开它）。
+            // 后两个是插件里的标签页
+            input: {
+              popup: fileURLToPath(new URL("./src/extension-popup/index.html", import.meta.url)),
+              ai: fileURLToPath(new URL("./src/extension-popup/ai.html", import.meta.url)),
+              login: fileURLToPath(new URL("./src/extension-popup/login.html", import.meta.url)),
+            },
             output: {
-              entryFileNames: (c) => (c.name === "ai" ? "assets/ai.js" : "assets/popup.js"),
+              entryFileNames: (c) => (c.name === "ai" || c.name === "login" ? `assets/${c.name}.js` : "assets/popup.js"),
               // 词表（src/i18n/locales/<语言>/<分册>.json）每个一块，按语言和分册起名，文件名每次构建都一样
               chunkFileNames: (c) => {
                 const m = c.facadeModuleId?.match(/locales\/([^/]+)\/([^/]+)\.json$/);

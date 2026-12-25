@@ -1,0 +1,101 @@
+{
+  "version": "0.9.0",
+  "notes": {
+    "zh-CN": [
+      "**订阅**：YouTube、B 站的频道和播放列表、播客 RSS，打开时每 6 小时查一次新内容",
+      "**只下一段**：输入框「+」里填开始和结束时间",
+      "**粘贴更顺手**：分享文案里自动取链接，几条一起下，提示素材库里已有的",
+      "**桌面端下图集**：小红书图文、抖音图集，实况图存成苹果实况照片",
+      "**搜台词**：搜字幕里的话，从那一秒播放，直接剪出那一句",
+      "**拖进来、复制出去**：文件拖进窗口入库，素材复制到剪辑软件",
+      "**双语字幕**和**显卡加速**转换",
+      "**在浏览器里登录**：能用通行密钥和保存的密码",
+      "插件：信息流显示博主分析，Instagram 限流时也能下载",
+      "修复：B 站完整下载、退出后续传、同名文件、X 引用帖图片卡片"
+    ],
+    "zh-TW": [
+      "**訂閱**：YouTube、嗶哩嗶哩的頻道和播放清單、Podcast RSS，開啟時每 6 小時檢查一次",
+      "**只下載一段**：在輸入框「+」裡填開始和結束時間",
+      "**貼上更順手**：自動從分享文字取出連結，可一次下載多條，並提示素材庫已有的",
+      "**桌面端下載圖集**：小紅書圖文、抖音圖集，實況圖存成 Apple 原況照片",
+      "**搜尋台詞**：搜尋字幕裡的話，從那一秒播放，直接剪出那一句",
+      "**拖入、複製**：把檔案拖進視窗入庫，把素材複製到剪輯軟體",
+      "**雙語字幕**和**顯示卡加速**轉換",
+      "**在瀏覽器裡登入**：可用通行密鑰和已儲存的密碼",
+      "擴充功能：動態裡顯示創作者分析，Instagram 限制讀取時也能下載",
+      "修正：嗶哩嗶哩完整下載、結束後續傳、同名檔案、X 引用貼文圖片卡片"
+    ],
+    "en": [
+      "**Subscriptions**: YouTube and Bilibili channels and playlists, plus podcast RSS, checked every 6 hours while the app is open",
+      "**Download part of a video**: set a start and end time from “+” in the link box",
+      "**Easier pasting**: finds links in shared text, downloads several at once and tells you what is already in your library",
+      "**Photo posts in the app**: RedNote and Douyin, with Live Photos saved as Apple Live Photos",
+      "**Search spoken lines**: play from that second and cut out the line",
+      "**Drag in, copy out**: drop files into the window, copy items to your editor",
+      "**Bilingual subtitles** and **graphics-card encoding**",
+      "**Sign in with your browser**, with passkeys and saved passwords",
+      "Extension: author analysis in feeds, and downloads that keep working while Instagram limits reading",
+      "Fixes: full Bilibili downloads, resuming after quitting, files with the same name, X quote-post images"
+    ],
+    "ja": [
+      "**登録**：YouTube・Bilibili のチャンネルや再生リスト、ポッドキャスト RSS を起動中 6 時間ごとに確認",
+      "**一部だけダウンロード**：入力欄の「+」で開始と終了の時刻を指定",
+      "**貼り付けが簡単に**：共有テキストからリンクを取り出し、複数を一度に保存。ライブラリにあるものも表示",
+      "**アプリで画像投稿を保存**：RedNote と Douyin。Live Photos は Apple の形式で保存",
+      "**セリフ検索**：その秒から再生し、その一文だけを切り出し",
+      "**ドラッグで追加、コピーで取り出し**",
+      "**2 言語字幕**と **GPU による変換**",
+      "**ブラウザでログイン**：パスキーや保存済みパスワードが使えます",
+      "拡張機能：フィードに投稿者の分析を表示。Instagram の制限中もダウンロードできます",
+      "修正：Bilibili の全体ダウンロード、終了後の再開、同名ファイル、X の引用投稿の画像"
+    ],
+    "ko": [
+      "**구독**: YouTube·Bilibili 채널과 재생목록, 팟캐스트 RSS를 앱이 열려 있는 동안 6시간마다 확인",
+      "**일부만 다운로드**: 입력란의 ‘+’에서 시작과 끝 시간을 지정",
+      "**더 쉬운 붙여넣기**: 공유 텍스트에서 링크를 찾아 여러 개를 한 번에 받고, 라이브러리에 있는 항목도 알려 줍니다",
+      "**앱에서 이미지 게시물 저장**: RedNote와 Douyin, Live Photos는 Apple 형식으로 저장",
+      "**대사 검색**: 해당 시점부터 재생하고 그 문장만 잘라내기",
+      "**끌어다 추가, 복사해 내보내기**",
+      "**이중 자막**과 **그래픽카드 변환**",
+      "**브라우저에서 로그인**: 패스키와 저장된 비밀번호 사용",
+      "확장 프로그램: 피드에 작성자 분석 표시, Instagram 제한 중에도 다운로드",
+      "수정: Bilibili 전체 다운로드, 종료 후 이어받기, 같은 이름의 파일, X 인용 게시물 이미지"
+    ],
+    "de": [
+      "**Abos**: Kanäle und Playlists von YouTube und Bilibili sowie Podcast-RSS, alle 6 Stunden geprüft, solange die App geöffnet ist",
+      "**Nur einen Teil laden**: Start und Ende über „+“ im Eingabefeld angeben",
+      "**Einfacher einfügen**: findet Links in geteiltem Text, lädt mehrere auf einmal und zeigt, was schon in der Bibliothek ist",
+      "**Bildbeiträge in der App**: RedNote und Douyin, Live Photos im Apple-Format",
+      "**Gesprochenes suchen**: ab dieser Sekunde abspielen und den Satz ausschneiden",
+      "**Hineinziehen, herauskopieren**",
+      "**Zweisprachige Untertitel** und **Umwandeln mit der Grafikkarte**",
+      "**Im Browser anmelden**, mit Passkeys und gespeicherten Passwörtern",
+      "Erweiterung: Profil-Analyse im Feed, Downloads auch bei Instagram-Limits",
+      "Behoben: vollständige Bilibili-Downloads, Fortsetzen nach dem Beenden, gleichnamige Dateien, Bilder zitierter X-Beiträge"
+    ],
+    "es": [
+      "**Suscripciones**: canales y listas de YouTube y Bilibili y RSS de pódcast, comprobados cada 6 horas con la app abierta",
+      "**Descargar solo una parte**: indica inicio y fin desde «+» en el cuadro de enlaces",
+      "**Pegar es más fácil**: encuentra los enlaces en un texto compartido, descarga varios a la vez y avisa de lo que ya está en la biblioteca",
+      "**Publicaciones de fotos en la app**: RedNote y Douyin, con Live Photos en formato de Apple",
+      "**Buscar frases**: reproduce desde ese segundo y recorta la frase",
+      "**Arrastra para añadir, copia para llevar**",
+      "**Subtítulos bilingües** y **conversión con la tarjeta gráfica**",
+      "**Inicia sesión en el navegador**, con llaves de acceso y contraseñas guardadas",
+      "Extensión: análisis del autor en el feed y descargas aunque Instagram limite la lectura",
+      "Correcciones: descargas completas de Bilibili, reanudar tras salir, archivos con el mismo nombre, imágenes de citas de X"
+    ],
+    "fr": [
+      "**Abonnements** : chaînes et playlists YouTube et Bilibili, flux RSS de podcasts, vérifiés toutes les 6 heures quand l’app est ouverte",
+      "**Télécharger un extrait** : indiquez le début et la fin depuis « + » dans le champ de lien",
+      "**Collage simplifié** : trouve les liens dans un texte partagé, en télécharge plusieurs et signale ceux déjà dans la bibliothèque",
+      "**Publications photo dans l’app** : RedNote et Douyin, Live Photos au format Apple",
+      "**Recherche de répliques** : lecture à partir de cette seconde et découpe de la phrase",
+      "**Glisser pour ajouter, copier pour réutiliser**",
+      "**Sous-titres bilingues** et **conversion par la carte graphique**",
+      "**Connexion dans le navigateur**, avec clés d’accès et mots de passe enregistrés",
+      "Extension : analyse de l’auteur dans le fil, téléchargements même quand Instagram limite la lecture",
+      "Corrections : téléchargements Bilibili complets, reprise après fermeture, fichiers de même nom, images des citations X"
+    ]
+  }
+}

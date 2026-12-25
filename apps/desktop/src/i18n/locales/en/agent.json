@@ -331,5 +331,7 @@
   "字幕语言": "Subtitle language",
   "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Not verified means the channel check has not been completed; not enabled means the platform needs setup first.",
   "正在读取…": "Loading…",
-  "没有开始下载": "Couldn't start the download"
+  "没有开始下载": "Couldn't start the download",
+  "搜字幕里说的话": "Search what's said in subtitles",
+  "读一条素材的逐句字幕": "Read an item's timed subtitles"
 }

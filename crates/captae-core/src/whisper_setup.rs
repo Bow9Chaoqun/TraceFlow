@@ -62,6 +62,29 @@ impl Eta {
     }
 }
 
+/// Windows 上 onnxruntime 等组件要的微软 Visual C++ 运行库（x64）
+pub const VC_REDIST_URL: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+
+/// 语音识别的 Python 进程失败了（装完试运行、转文字）：给人看的一句话。
+/// Windows 上缺 VC++ 运行库时 import onnxruntime 报 `DLL load failed`，给出装运行库的下一步；其余带上 stderr 最后一行，没有就带退出码
+pub fn whisper_failure(code: Option<i32>, stderr: &str) -> String {
+    if cfg!(windows) && stderr.contains("DLL load failed") {
+        return tr!("语音识别组件起不来：这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}", url = VC_REDIST_URL);
+    }
+    let last = stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        // huggingface_hub 没设令牌时的提醒、numpy 的 RuntimeWarning 这类不是原因
+        .find(|l| !l.is_empty() && !l.starts_with("Warning:") && !l.contains("Warning:") && !l.starts_with("warnings.warn"))
+        .unwrap_or("");
+    match (last.is_empty(), code) {
+        (false, _) => tr!("语音识别没有完成：{reason}", reason = last),
+        (true, Some(c)) => tr!("语音识别没有完成（退出码 {code}）", code = c),
+        (true, None) => tr!("语音识别没有完成"),
+    }
+}
+
 /// 系统里能用来建虚拟环境的 Python 3：按顺序试，跑得起来、是 3.x、带 venv 的第一个。
 /// Windows 先试 py（python.org 装的启动器），再试 python、python3：没装 Python 时 `python.exe`、`python3.exe` 是微软商店的占位程序
 /// （%LOCALAPPDATA%\Microsoft\WindowsApps 里，运行只会提示去商店装），跑一下才分得出来
@@ -104,6 +127,30 @@ async fn python_ok(p: &std::path::Path, args: &[String]) -> bool {
     c.args(args).args(["-c", "import sys, venv; print(sys.version_info[0])"]).kill_on_drop(true);
     crate::tools::no_window(&mut c);
     matches!(crate::tools::run_full(c, std::time::Duration::from_secs(30)).await, Ok(r) if r.ok && String::from_utf8_lossy(&r.stdout).trim() == "3")
+}
+
+/// 试一下语音识别的几个组件起不起得来：起得来（或者试不出结果）回 None，起不来回 (退出码, stderr)
+pub async fn import_check(py: &std::path::Path) -> Option<(Option<i32>, String)> {
+    let mut t = tokio::process::Command::new(py);
+    t.args(["-c", "import ctranslate2, onnxruntime, av, faster_whisper"]).kill_on_drop(true);
+    crate::tools::no_window(&mut t);
+    crate::tools::python_utf8(&mut t);
+    match crate::tools::run_full(t, std::time::Duration::from_secs(180)).await {
+        Ok(r) if r.ok => None,
+        Ok(r) => Some((r.code, r.stderr)),
+        Err(f) => {
+            tracing::warn!("试运行语音识别组件没有结果：{}", f.raw);
+            None
+        }
+    }
+}
+
+/// 这个 Python 能不能跑 pip
+async fn has_pip(py: &std::path::Path) -> bool {
+    let mut c = tokio::process::Command::new(py);
+    c.args(["-m", "pip", "--version"]).kill_on_drop(true);
+    crate::tools::no_window(&mut c);
+    matches!(crate::tools::run_full(c, std::time::Duration::from_secs(60)).await, Ok(r) if r.ok)
 }
 
 /// 先把虚拟环境里的 pip 升到新版，返回 `--progress-bar` 用的值：pip 24.1 起有 raw（能按字节报进度），更老的用 off
@@ -182,19 +229,56 @@ impl Core {
             let (base, base_args) = system_python().await.ok_or_else(|| anyhow!(no_python_hint()))?;
             tracing::info!("用 {} {} 建语音识别的 Python 环境", base.display(), base_args.join(" "));
             // tools::spawn：安装被取消时 Python 连同它起的进程一起结束
-            let mut c = tokio::process::Command::new(&base);
-            c.args(&base_args).arg("-m").arg("venv").arg(self.whisper_venv()).kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-            crate::tools::no_window(&mut c);
-            crate::tools::python_utf8(&mut c);
-            let out = crate::tools::spawn(&mut c).context(tr!("启动 Python 失败"))?.output().await.context(tr!("启动 Python 失败"))?;
+            let venv = self.whisper_venv();
+            let make = |exe: PathBuf| {
+                let venv = venv.clone();
+                let base_args = base_args.clone();
+                async move {
+                    let mut c = tokio::process::Command::new(&exe);
+                    c.args(&base_args).arg("-m").arg("venv").arg(&venv).kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+                    crate::tools::no_window(&mut c);
+                    crate::tools::python_utf8(&mut c);
+                    crate::tools::spawn(&mut c).context(tr!("启动 Python 失败"))?.output().await.context(tr!("启动 Python 失败"))
+                }
+            };
+            let mut out = make(base.clone()).await?;
+            // 找到的是个链接、用它建失败了：换成它指向的真程序再试一次。uv 装的 Python 在 ~/.local/bin 放的 python3.12 是链接，
+            // 用链接建出来的环境找不到标准库，ensurepip 报错（2026-11-30 维护者的 Mac 上实测）。不一律换成真路径：
+            // Homebrew 的真路径在 Cellar/<版本号> 下，brew upgrade 以后就没了，环境会坏
             if !out.status.success() {
-                let err = String::from_utf8_lossy(&out.stderr);
+                if let Ok(real) = std::fs::canonicalize(&base) {
+                    if real != base {
+                        tracing::warn!("用 {} 建环境失败（{}），换成它指向的 {} 再试", base.display(), String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""), real.display());
+                        let _ = tokio::fs::remove_dir_all(&venv).await;
+                        out = make(real).await?;
+                    }
+                }
+            }
+            if !out.status.success() {
+                // 建了一半的环境删掉：留着的话下次点安装会当成建好了（2026-11-30 Devin 的 Ubuntu 上实测：没装 python3-venv 时 venv 建失败、目录还在）
+                let _ = tokio::fs::remove_dir_all(&venv).await;
+                // stdout、stderr 一起看：Debian、Ubuntu 的「ensurepip 不可用，请装 python3-venv」打在 stdout 上（2026-11-30 Docker 的 Ubuntu 22.04 实测），
+                // 原来只看 stderr，第一次点安装只说「建 Python 环境失败：」后面是空的
+                let err = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                tracing::warn!("建语音识别的 Python 环境失败：{}", err.trim());
                 // Debian、Ubuntu 的 python3 不带 venv（要另装 python3-venv），报的是 ensurepip 不可用
                 if cfg!(target_os = "linux") && (err.contains("ensurepip") || err.contains("python3-venv")) {
                     bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
                 }
-                bail!(tr!("建 Python 环境失败：{error}", error = err.lines().last().unwrap_or("")));
+                bail!(tr!("建 Python 环境失败：{error}", error = err.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")));
             }
+        }
+
+        // 环境里没有 pip：Debian、Ubuntu 没装 python3-venv 时 `python3 -m venv` 照样建出环境、退出码也是成功，只是没有 pip
+        // （2026-11-30 Devin 的 Ubuntu 22.04 上实测，报「No module named pip」）；上次建坏的也一直留着，装好 python3-venv 以后还在用它。
+        // 删掉，说清楚，下次点安装重建
+        if !has_pip(&py).await {
+            tracing::warn!("语音识别的 Python 环境里没有 pip，删掉重建：{}", self.whisper_venv().display());
+            let _ = tokio::fs::remove_dir_all(self.whisper_venv()).await;
+            if cfg!(target_os = "linux") {
+                bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
+            }
+            bail!(tr!("建 Python 环境失败：环境里没有 pip。再点一次安装会重新建"));
         }
 
         // ---- 2. 组件：pip 的 raw 进度是「Progress 已下 of 本文件大小」，一个文件一个文件报 ----
@@ -263,6 +347,12 @@ impl Core {
             bail!(tr!("没有装好语音识别组件：{error}", error = last));
         }
         let pip_bytes = finished + cur.1;
+        // 装完先试一下几个组件起不起得来：Windows 上缺微软 VC++ 运行库时 onnxruntime（识别前找有声段落用的）加载不了，
+        // 不在这里查出来的话会说「可以用了」，一转文字就失败（2026-11-30 Devin 的 Windows Server 2022 上实测）
+        if let Some((code, stderr)) = import_check(&py).await {
+            tracing::warn!("语音识别组件装好了但起不来（{code:?}）：{}", stderr.trim());
+            bail!(whisper_failure(code, &stderr));
+        }
         self.patch_settings(&serde_json::json!({"pythonPath": py.display().to_string(), "whisperModel": model}))?;
 
         // ---- 3. 模型 ----（中间安装组件那十几秒没有下载，重新开始测速）
@@ -372,6 +462,59 @@ fn parse_pip_progress(l: &str) -> Option<(f64, f64)> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn venv_without_pip_is_rebuilt() {
+        // Ubuntu 没装 python3-venv 时建出来的环境没有 pip：装的时候说清楚、把环境删掉（下次重建），不报「No module named pip」、不一直用这个坏环境
+        let Some(base) = crate::tools::which("python3") else { return eprintln!("skip: no python3") };
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), br#"{"autoUpdate": false}"#).unwrap();
+        let core = Core::open(crate::queue::Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        let venv = core.whisper_venv();
+        let ok = std::process::Command::new(&base).args(["-m", "venv", "--without-pip"]).arg(&venv).status().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            return eprintln!("skip: python3 -m venv not available");
+        }
+        assert!(core.venv_python().exists());
+        let e = core.install_whisper("tiny", |_, _, _| {}).await.unwrap_err().to_string();
+        assert!(e.contains(if cfg!(target_os = "linux") { "python3-venv" } else { "pip" }), "{e}");
+        assert!(!venv.exists(), "没有 pip 的环境删掉了，下次重建");
+    }
+
+    #[tokio::test]
+    async fn failed_venv_leaves_nothing_behind() {
+        // 系统的 Python 没有 ensurepip（Ubuntu、Debian 没装 python3-venv）：点安装说清楚要装 python3-venv，连点几次都不留下建了一半的环境
+        let Some(base) = crate::tools::which("python3") else { return eprintln!("skip: no python3") };
+        let has_ensurepip = std::process::Command::new(&base).args(["-c", "import ensurepip"]).status().map(|s| s.success()).unwrap_or(true);
+        if has_ensurepip || !cfg!(target_os = "linux") {
+            return eprintln!("skip: 这台的 python3 有 ensurepip（在没装 python3-venv 的 Ubuntu 上跑，比如 Docker 的 captae-linux-build:22.04）");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), br#"{"autoUpdate": false}"#).unwrap();
+        let core = Core::open(crate::queue::Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        for _ in 0..2 {
+            let e = core.install_whisper("tiny", |_, _, _| {}).await.unwrap_err().to_string();
+            assert!(e.contains("python3-venv"), "{e}");
+            assert!(!core.whisper_venv().exists(), "建了一半的环境删掉了");
+        }
+    }
+
+    #[test]
+    fn whisper_failure_says_why() {
+        // 最后一行是原因；huggingface_hub 的提醒、numpy 的 RuntimeWarning 跳过
+        let err = "Traceback (most recent call last):\n  File \"x.py\", line 3\nRuntimeError: Library cublas64_12.dll is not found\nWarning: You are sending unauthenticated requests to the HF Hub.\n";
+        assert!(whisper_failure(Some(1), err).ends_with("Library cublas64_12.dll is not found"), "{}", whisper_failure(Some(1), err));
+        // 什么都没打印就崩了：带上退出码
+        assert!(whisper_failure(Some(-1073741819), "").contains("-1073741819"));
+        assert!(!whisper_failure(None, "  \n").is_empty());
+        // 缺 VC++ 运行库：Windows 上给出装运行库的下一步，别的系统照常带原文
+        let dll = "ImportError: DLL load failed while importing onnxruntime_pybind11_state: The specified module could not be found.";
+        assert_eq!(whisper_failure(Some(1), dll).contains(VC_REDIST_URL), cfg!(windows));
+    }
+
     use super::*;
     #[test]
     fn pip_raw_by_version() {

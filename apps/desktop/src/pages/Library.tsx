@@ -32,6 +32,7 @@ import { BatchBar } from "./library/Batch";
 import { CleanupDialog, type CleanupScope } from "./library/Cleanup";
 import { fetchAsset, knownAsset, useHidden, useLibrary } from "./library/data";
 import { Workspace, type WorkspaceScope } from "./library/Workspace";
+import { CueHits } from "./library/CueHits";
 import { Detail } from "./library/Detail";
 import { GridSkeleton, Tile } from "./library/Grid";
 import { assetMenu, type Tool } from "./library/menu";
@@ -63,6 +64,10 @@ export function Library() {
   /** 这次换选中是键盘触发的：详情直接换，不淡入淡出（配方 e2） */
   const [instant, setInstant] = useState(false);
   const [sheet, setSheet] = useState(false);
+  // 搜台词时点了一句：详情里的播放器从那一秒开始播
+  const [seek, setSeek] = useState<{ id: number; at: number; n: number; paused?: boolean } | null>(null);
+  // 字幕里搜到了几句：网格是空的、字幕里搜到了时不说「没有找到」
+  const [cueN, setCueN] = useState(0);
   const [tool, setToolState] = useState<Tool>(() => getPref<Tool>("libTool", "convert"));
   /** 从菜单里点了某个处理：详情里「处理」那一节收着也要打开 */
   const [toolBump, setToolBump] = useState(0);
@@ -72,7 +77,6 @@ export function Library() {
   const [selectMode, setSelectMode] = useState(false);
   const [trashing, setTrashing] = useState<Asset | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceScope | null>(null);
-  const [seek, setSeek] = useState<{id:number;seconds:number;tick:number}|undefined>();
   const [cleanup, setCleanup] = useState<CleanupScope | null>(null);
   /** 「用 AI 整理」/「管理分类」弹窗 */
   const [org, setOrg] = useState<OrganizeMode | null>(null);
@@ -142,7 +146,7 @@ export function Library() {
 
   /** how：mouse 点的（详情淡入淡出，窄窗口打开浮卡）；key 回车（不动画，打开浮卡）；nav 方向键（不动画，浮卡开关不变） */
   const select = useCallback((id: number, how: "mouse" | "key" | "nav" = "mouse") => {
-    setSeek(undefined);
+    setSeek(null);
     setSelId(id);
     setPref("libSel", id);
     setInstant(how !== "mouse");
@@ -613,7 +617,7 @@ export function Library() {
         ))}
       </div>
     </ContextMenu>
-  ) : (
+  ) : filters.q && cueN > 0 ? null : (
     <div className="cp-listempty">
       <EmptyState
         bare
@@ -646,11 +650,12 @@ export function Library() {
         onAskTrash={askTrash}
         onAskRemove={askRemove}
         onOpenAsset={selectById}
-        seek={seek?.id===selected?.id?seek:undefined}
-        onSeek={(seconds)=>setSeek({id:selected!.id,seconds,tick:Date.now()})}
+        onSeek={(at) => setSeek({ id: selected!.id, at, n: Date.now(), paused: true })}
         onRelink={(a)=>setWorkspace({mode:"relink",assets:[a],id:a.id})}
         openTools={toolBump}
         onClose={onClose}
+        seek={seek}
+        onSeeked={() => setSeek(null)}
       />
     );
 
@@ -680,6 +685,22 @@ export function Library() {
                 }}
               />
             </div>
+          )}
+          {filters.q && (
+            <CueHits
+              q={filters.q}
+              kind={filters.kind}
+              onCount={setCueN}
+              onOpen={(a) => {
+                selectById(a.id);
+                setSheet(true);
+              }}
+              onPlay={(a, at) => {
+                selectById(a.id);
+                setSheet(true);
+                setSeek({ id: a.id, at, n: Date.now() });
+              }}
+            />
           )}
           {grid}
           {hasMore && (
@@ -719,7 +740,7 @@ export function Library() {
       )}
 
       <OrganizeDialog open={!!org} mode={org ?? lastOrg.current} onClose={() => setOrg(null)} onMode={setOrg} />
-      {workspace && <Workspace scope={workspace} onClose={()=>setWorkspace(null)} onLocate={(a,seconds)=>{setWorkspace(null);selectById(a.id);setSeek({id:a.id,seconds,tick:Date.now()});}}/>}
+      {workspace && <Workspace scope={workspace} onClose={()=>setWorkspace(null)} onLocate={(a,seconds)=>{setWorkspace(null);selectById(a.id);setSheet(true);setSeek({id:a.id,at:seconds,n:Date.now(),paused:true});}}/>}
       {cleanup && <CleanupDialog scope={cleanup} onClose={() => { setCleanup(null); requestAnimationFrame(() => cleanupReturn.current?.focus()); }} onDone={() => { clearPicks(); void lib.reload(); }} />}
 
       <AlertDialog

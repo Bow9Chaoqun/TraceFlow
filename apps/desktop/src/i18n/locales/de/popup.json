@@ -147,5 +147,9 @@
   "重新复刻": "Erneut nachbauen",
   "经 magpie 重写成 HTML / CSS": "Per magpie als HTML / CSS neu",
   "插件比 Captae {version} 旧，到扩展程序页面点「重新加载」": "Die Erweiterung ist älter als Captae {version}. Klicke auf der Erweiterungsseite auf „Neu laden“",
-  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "Für diese Website gibt es schon ein mit KI nachgebautes Projekt. Beim Start wird das alte komplett in den {trash} verschoben."
+  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "Für diese Website gibt es schon ein mit KI nachgebautes Projekt. Beim Start wird das alte komplett in den {trash} verschoben.",
+  "正在打开登录页…": "Anmeldeseite wird geöffnet…",
+  "这次登录已经结束": "Diese Anmeldung ist beendet",
+  "回到 Captae，在登录窗口里再点一次「在浏览器里登录」。": "Geh zurück zu Captae und klicke im Anmeldefenster noch einmal auf „Im Browser anmelden“.",
+  "没能连上 Captae": "Keine Verbindung zu Captae"
 }

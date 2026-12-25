@@ -33,7 +33,8 @@ pub fn open(id: &str, browser: Option<&Browser>, url: &str) -> Result<(), String
     {
         let (program, mut args) = command(id, browser).ok_or_else(not_found)?;
         args.push(url.into());
-        tracing::info!("用 {} 打开 {url}", program.display());
+        // 「在浏览器里登录」的地址 # 后面是一次性令牌，不记进日志
+        tracing::info!("用 {} 打开 {}", program.display(), url.split('#').next().unwrap_or_default());
         let mut child = std::process::Command::new(&program).args(&args).spawn().map_err(|err| {
             tracing::warn!("起不来 {}：{err}", program.display());
             not_found()

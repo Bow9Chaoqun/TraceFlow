@@ -40,9 +40,10 @@ const PLAT: &[(&str, &str, Option<&str>)] = &[
     ("vimeo.com", "Vimeo", None),
 ];
 
-const VIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "m4v", "flv", "ts", "ogv"];
-const AUDIO: &[&str] = &["mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "oga"];
-const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "gif"];
+// 后面几个是本机常见、网上少见的（拖进窗口的文件，2026-11-30）：老格式、摄像机的 MTS、iPhone 的 HEIC、扫描的 TIFF
+const VIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "m4v", "flv", "ts", "ogv", "avi", "wmv", "mpg", "mpeg", "3gp", "mts", "m2ts"];
+const AUDIO: &[&str] = &["mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "oga", "aif", "aiff", "wma"];
+const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "gif", "heic", "heif", "tif", "tiff", "bmp"];
 
 // ------------------------------------------------------------------ 交给下载引擎之前把链接理顺
 

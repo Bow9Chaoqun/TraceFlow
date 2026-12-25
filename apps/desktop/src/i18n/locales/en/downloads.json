@@ -327,5 +327,36 @@
   "{n}个没加上：{reason}": {
     "one": "{n} wasn't added: {reason}",
     "other": "{n} weren't added: {reason}"
-  }
+  },
+  "读取帖子": "Read the post",
+  "下载原图": "Download original images",
+  "{n}张": {
+    "one": "{n} image",
+    "other": "{n} images"
+  },
+  "{n}张，其中{live}张实况": {
+    "one": "{n} image · Live Photos: {live}",
+    "other": "{n} images · Live Photos: {live}"
+  },
+  "{n}张没下成": {
+    "one": "{n} image didn't download",
+    "other": "{n} images didn't download"
+  },
+  "重试这{n}张": {
+    "one": "Retry this {n}",
+    "other": "Retry these {n}"
+  },
+  "第{i}/{n}张": "Image {i} of {n}",
+  "图片 › Captae": "Pictures › Captae",
+  "我知道了，继续": "Got it, continue",
+  "先不下": "Not now",
+  "画质是预览档，不是原画": "Preview quality, not the original",
+  "只下你有权保存的视频": "Only download videos you have the right to keep",
+  "订阅这个频道": "Subscribe to this channel",
+  "订阅这个播放列表": "Subscribe to this playlist",
+  "订阅了": "Subscribed",
+  "{name}出新视频时，在「订阅」里告诉你": "When {name} posts a new video, you'll see it in Subscriptions",
+  "没订阅上": "Couldn't subscribe",
+  "订阅这个播客": "Subscribe to this podcast",
+  "已暂停 · 已下载的部分会保留": "Paused · What's downloaded so far is kept"
 }

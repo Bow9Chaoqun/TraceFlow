@@ -334,5 +334,7 @@
   "字幕语言": "Idioma de los subtítulos",
   "尚未验证表示尚未完成渠道检测；未启用表示需要先配置该平台。": "Sin verificar indica que falta la comprobación; sin activar indica que debes configurar la plataforma.",
   "正在读取…": "Cargando…",
-  "没有开始下载": "No se pudo iniciar la descarga"
+  "没有开始下载": "No se pudo iniciar la descarga",
+  "搜字幕里说的话": "Buscar lo que se dice en los subtítulos",
+  "读一条素材的逐句字幕": "Leer los subtítulos de un elemento línea a línea"
 }

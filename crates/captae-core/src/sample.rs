@@ -161,6 +161,7 @@ async fn probe_first(tools: &Toolbox, http: &reqwest::Client, o: &Opts, note: &(
     let pr = ytdlp::ProbeReq { url: &o.url, headers: &o.headers, item: None, record_live: false, note, auth: None, extra: extra.clone() };
     Ok(match ytdlp::probe_url(tools, http, &pr).await? {
         ytdlp::Probed::Video { raw, extra, .. } => (raw, extra, None),
+        ytdlp::Probed::Gallery(_) => return Err(Failure::new(ErrorCode::NoMedia, tr!("这是图集，没有视频，用不着试看片段"), "gallery")),
         ytdlp::Probed::List { entries, .. } => {
             // 播放列表、多视频帖子：只下第一个
             let n = entries.len();
@@ -171,6 +172,7 @@ async fn probe_first(tools: &Toolbox, http: &reqwest::Client, o: &Opts, note: &(
             match ytdlp::probe_url(tools, http, &pr).await? {
                 ytdlp::Probed::Video { raw, extra, .. } => (raw, extra, Some(n)),
                 ytdlp::Probed::List { .. } => return Err(Failure::new(ErrorCode::NoMedia, tr!("列表里的第一个还是列表，没有能直接下的视频"), "nested playlist")),
+                ytdlp::Probed::Gallery(_) => return Err(Failure::new(ErrorCode::NoMedia, tr!("这是图集，没有视频，用不着试看片段"), "gallery in list")),
             }
         }
     })

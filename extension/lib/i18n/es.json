@@ -236,6 +236,12 @@
   "配色": "Colores",
   "浅色": "Claro",
   "深色": "Oscuro",
+  "帖子文字": "Texto del post",
+  "原文": "Original",
+  "译文": "Traducción",
+  "双语": "Ambos",
+  "没读到 X 的译文": "No se pudo leer la traducción de X",
+  "在 X 的这条帖子上点「显示翻译」，等译文出来再试。": "En este post de X, haz clic en «Mostrar traducción», espera a que aparezca y vuelve a intentarlo.",
   "复制图片": "Copiar imagen",
   "这个网页上没找到文章": "No se encontró ningún artículo en esta página",
   "打开文章本身的网页再试：公众号文章、X 的长文章，或者正文在一块里的博客。": "Abre la página del propio artículo y vuelve a intentarlo: un artículo de WeChat, un artículo de X o un blog con todo el texto en un solo bloque.",
@@ -388,5 +394,8 @@
     "one": "Esta publicación tiene {n} vídeo y Captae no pudo saber cuál es el de la página, así que no se envió nada a la IA. Elige qué descargar en Captae y, cuando termine, envíalo a la IA desde la Biblioteca.",
     "other": "Esta publicación tiene {n} vídeos y Captae no pudo saber cuál es el de la página, así que no se envió nada a la IA. Elige qué descargar en Captae y, cuando termine, envíalo a la IA desde la Biblioteca."
   },
-  "视频还在切换，等它开始播放再点下载。": "El vídeo aún está cambiando. Espera a que empiece a reproducirse y luego descárgalo."
+  "视频还在切换，等它开始播放再点下载。": "El vídeo aún está cambiando. Espera a que empiece a reproducirse y luego descárgalo.",
+  "图片比例": "Proporción de imagen",
+  "填满": "Rellenar",
+  "原比例": "Original"
 }

@@ -37,6 +37,14 @@ AI assistants such as Claude and Cursor can also have it download, find items an
 | ![Library](screenshots/library.jpg) | ![Welcome tour](screenshots/onboarding.jpg) |
 | ![Settings: Signed-in sites](screenshots/settings.png) | ![AI assistant](screenshots/agent.png) |
 
+## Subscriptions, photo posts and spoken lines
+
+- **Subscriptions**: add YouTube or Bilibili channels and playlists, or podcast RSS feeds, under Subscriptions. They are checked every 6 hours while TraceFlow is open. New items only notify you unless you turn on automatic downloads.
+- **Photo posts**: paste a RedNote image note or a Douyin photo post to download the originals. Live Photos are saved as Apple Live Photos. RedNote needs you to sign in inside TraceFlow first.
+- **Spoken lines**: search your library for something said in a video, play from that second, cut out the line, or join several lines.
+- **Drag in, copy out**: drop files or folders into the window to add them; use Copy files to paste items into your editor.
+- Converting and burning in subtitles use the graphics card first and fall back automatically. Translated subtitles can keep the original line.
+
 ## Downloading only part of a video
 
 - In the input box on the Downloads page, click “+” › “Download only part…” and enter the start and end times (`1:23` or seconds; leave the end empty to go to the end). By default it cuts quickly at keyframes, so the part may start a little early; turn on “Precise cut” for a frame-accurate cut, which re-encodes and takes longer.
@@ -69,7 +77,7 @@ On that page you can turn off AI access entirely or turn off individual tools. O
 
 - Web videos go through the bundled [yt-dlp](https://github.com/yt-dlp/yt-dlp) (included in the installer and checked for updates every day), which covers over a thousand sites. After a site changes, yt-dlp may not be able to read it for a while;
   Captae then says “The download engine can't read this site right now” and points you to downloading it on the web page with the browser extension (the extension takes the address of the media playing on the page).
-- Sites yt-dlp doesn't support, and image posts (RedNote image posts, Douyin photo albums, Flickr…), also go to the extension. WeChat Channels isn't supported yet.
+- Sites yt-dlp doesn't support, and image posts on other sites (Flickr…), also go to the extension. WeChat Channels isn't supported yet.
 - **No DRM**: for content protected by digital rights management, such as Netflix, Disney+, Spotify, Apple Music and VIP content on video sites, Captae says right away that it can't be downloaded and never tries to get around the protection. When members-only content only gives a preview clip without sign-in, that also counts as failed and isn't added to the library.
 - No automatic CAPTCHA solving or filling: when a site asks for verification, Captae opens the page so you can complete it yourself.
 

@@ -324,5 +324,36 @@
   "{n}个没加上：{reason}": {
     "one": "{n} n’a pas été ajouté : {reason}",
     "other": "{n} n’ont pas été ajoutés : {reason}"
-  }
+  },
+  "读取帖子": "Lire la publication",
+  "下载原图": "Télécharger les images originales",
+  "{n}张": {
+    "one": "{n} image",
+    "other": "{n} images"
+  },
+  "{n}张，其中{live}张实况": {
+    "one": "{n} image · Live Photos : {live}",
+    "other": "{n} images · Live Photos : {live}"
+  },
+  "{n}张没下成": {
+    "one": "{n} image n’a pas été téléchargée",
+    "other": "{n} images n’ont pas été téléchargées"
+  },
+  "重试这{n}张": {
+    "one": "Réessayer cette {n}",
+    "other": "Réessayer ces {n}"
+  },
+  "第{i}/{n}张": "Image {i} sur {n}",
+  "图片 › Captae": "Images › Captae",
+  "我知道了，继续": "Vidéo obtenue via votre connexion Tencent Yuanbao. Elle est déchiffrée sur cet ordinateur après le téléchargement",
+  "先不下": "Le lien de la vidéo Channels a expiré. Cliquez sur Réessayer pour le relire",
+  "画质是预览档，不是原画": "Qualité d’aperçu, pas l’original",
+  "只下你有权保存的视频": "Ne téléchargez que des vidéos que vous avez le droit de garder",
+  "订阅这个频道": "S’abonner à cette chaîne",
+  "订阅这个播放列表": "S’abonner à cette playlist",
+  "订阅了": "Abonné",
+  "{name}出新视频时，在「订阅」里告诉你": "Quand {name} publie une nouvelle vidéo, vous la verrez dans Abonnements",
+  "没订阅上": "Impossible de s’abonner",
+  "订阅这个播客": "S’abonner à ce podcast",
+  "已暂停 · 已下载的部分会保留": "En pause · Ce qui a été téléchargé est conservé"
 }

@@ -1,12 +1,14 @@
 // 登录窗口里 Captae 自己的那一层（index.html#/login-bar）：铺满窗口，上面一条工具条，下面一行说明；
 // 网站自己的页面是另一块 webview，由 Rust 盖在中间（上 58、下 52 逻辑像素，见 src-tauri/src/login.rs 的 TOP / BOTTOM）。
 // 状态由 Rust 推过来（window.captaeLoginBar），刚加载好时自己取一次（login_bar_state）。
-// 这块 webview 只能调 login_bar_state / login_done / login_cancel / js_log（main.rs 的白名单）。
+// 这块 webview 只能调 login_bar_state / login_done / login_cancel / login_browser / login_show_extension / js_log（main.rs 的白名单）。
+// 「在浏览器里登录」：这个窗口里用不了通行密钥和浏览器里存的密码（macOS 只给浏览器开放），改在装了 Captae 插件的浏览器里登录，
+// 插件把登录状态交回来（login.rs 的 login_browser、DesktopHandoff）。
 // 窗口的出现和消失交给系统，这里不加动画（配方 g）；要登录、要验证的提示静止不动（配方 m）。
 import { SquareLock02Icon, SquareUnlock02Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { t, tAny } from "@/i18n";
+import { t, tAny, tx } from "@/i18n";
 import { invoke } from "@/lib/bridge";
 import type { LoginBarState } from "@/lib/types";
 import { Icon } from "@/parts";
@@ -21,6 +23,9 @@ declare global {
 /** 工具条中间那句话（等着的任务数 n 拼在整句里，不分开翻译） */
 export function barMessage(s: LoginBarState): string {
   const n = s.waiting;
+  const b = s.browser;
+  if (b?.state === "waiting") return s.auto ? t("在{browser}里登录好会自动带回来", { browser: b.name }) : t("在{browser}里登录好以后，回到这里点「完成」", { browser: b.name });
+  if (b?.state === "noext") return t("浏览器里的 Captae 插件没有连上");
   if (s.kind === "verify") return n > 0 ? t("完成验证后点「完成」，会接着下载{n}个任务", { n }) : t("完成验证后点「完成」");
   if (s.auto) return n > 0 ? t("登录好会自动接着下载{n}个任务", { n }) : t("登录好这个窗口会自己关上");
   return n > 0 ? t("登录好以后点「完成」，会接着下载{n}个任务", { n }) : t("登录好以后点「完成」");
@@ -31,6 +36,10 @@ export function barMessage(s: LoginBarState): string {
 export function footNote(s: LoginBarState): string {
   if (s.kind === "verify") return t("验证在{site}自己的网页里完成，Captae 不会替你点。验证结果只留在这台电脑上，在「设置 › 已登录的网站」里可以清除。", { site: tAny(s.name) });
   const who = /(^|\.)google\.com$/.test(s.host) ? "Google" : tAny(s.name);
+  const b = s.browser;
+  if (b?.state === "waiting") return t("已经在{browser}里打开登录页，通行密钥和存好的密码都能用。登录状态只交给这台电脑上的 Captae。", { browser: b.name });
+  // 点密码框什么都不弹、网站先推通行密钥又用不了：说清楚去哪儿用
+  if (b?.state === "ready") return t("要用通行密钥或浏览器里存的密码，点「在浏览器里登录」。账号密码直接交给{site}，Captae 看不到。", { site: who });
   return t("账号密码直接交给{site}，Captae 看不到。登录状态只留在这台电脑上，在「设置 › 已登录的网站」里随时可以退出。", { site: who });
 }
 
@@ -50,6 +59,8 @@ export function LoginBar() {
     };
   }, []);
   const cancel = () => invoke("login_cancel").catch(() => undefined);
+  const inBrowser = (on: boolean) => invoke("login_browser", { on }).catch(() => undefined);
+  const showExtension = () => invoke("login_show_extension").catch(() => undefined);
   const done = () => {
     setBusy(true);
     invoke("login_done").catch(() => setBusy(false));
@@ -72,6 +83,15 @@ export function LoginBar() {
         </span>
         <span className="msg">{barMessage(s)}</span>
         <div className="end">
+          {s.browser?.state === "waiting" ? (
+            <Button variant="ghost" size="sm" onClick={() => inBrowser(false)}>
+              {t("回到这里登录")}
+            </Button>
+          ) : s.browser ? (
+            <Button variant="ghost" size="sm" onClick={() => inBrowser(true)}>
+              {t("在浏览器里登录")}
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={cancel}>
             {t("取消")}
           </Button>
@@ -81,7 +101,19 @@ export function LoginBar() {
         </div>
       </div>
       <div className="cp-loginfoot">
-        <span>{footNote(s)}</span>
+        {s.browser?.state === "noext" ? (
+          <span>
+            {tx("在「<link>浏览器插件</link>」页里装好插件、确认它开着，再点一次「在浏览器里登录」。", {
+              link: (x) => (
+                <button className="cp-link" onClick={showExtension}>
+                  {x}
+                </button>
+              ),
+            })}
+          </span>
+        ) : (
+          <span>{footNote(s)}</span>
+        )}
       </div>
     </div>
   );

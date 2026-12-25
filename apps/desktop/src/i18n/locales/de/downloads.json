@@ -324,5 +324,36 @@
   "{n}个没加上：{reason}": {
     "one": "{n} wurde nicht hinzugefügt: {reason}",
     "other": "{n} wurden nicht hinzugefügt: {reason}"
-  }
+  },
+  "读取帖子": "Beitrag lesen",
+  "下载原图": "Originalbilder herunterladen",
+  "{n}张": {
+    "one": "{n} Bild",
+    "other": "{n} Bilder"
+  },
+  "{n}张，其中{live}张实况": {
+    "one": "{n} Bild · Live Photos: {live}",
+    "other": "{n} Bilder · Live Photos: {live}"
+  },
+  "{n}张没下成": {
+    "one": "{n} Bild wurde nicht heruntergeladen",
+    "other": "{n} Bilder wurden nicht heruntergeladen"
+  },
+  "重试这{n}张": {
+    "one": "Dieses {n} erneut versuchen",
+    "other": "Diese {n} erneut versuchen"
+  },
+  "第{i}/{n}张": "Bild {i} von {n}",
+  "图片 › Captae": "Bilder › Captae",
+  "我知道了，继续": "Video über deine Tencent-Yuanbao-Anmeldung gelesen. Es wird nach dem Download auf diesem Computer entschlüsselt",
+  "先不下": "Der Link zum Channels-Video ist abgelaufen. Mit „Erneut versuchen“ wird er neu gelesen",
+  "画质是预览档，不是原画": "Vorschauqualität, nicht das Original",
+  "只下你有权保存的视频": "Lade nur Videos herunter, die du behalten darfst",
+  "订阅这个频道": "Diesen Kanal abonnieren",
+  "订阅这个播放列表": "Diese Playlist abonnieren",
+  "订阅了": "Abonniert",
+  "{name}出新视频时，在「订阅」里告诉你": "Wenn {name} ein neues Video veröffentlicht, siehst du es unter Abos",
+  "没订阅上": "Abonnieren fehlgeschlagen",
+  "订阅这个播客": "Diesen Podcast abonnieren",
+  "已暂停 · 已下载的部分会保留": "Pausiert · Bereits Heruntergeladenes bleibt erhalten"
 }

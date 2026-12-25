@@ -12,7 +12,7 @@
 //!
 //! 这里的函数都只能在 GTK 主线程调（Tauri 的 `with_webview` 回调就在主线程）。
 
-use captae_core::login::Cookie;
+use captae_core::login::{BrowserCookie, Cookie};
 use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 use std::path::Path;
@@ -117,19 +117,54 @@ pub fn delete(wv: &WebView, pick: impl Fn(&Cookie) -> bool + 'static, done: impl
     );
 }
 
-/// 测试钩子用：往登录存储里放一个 cookie（域名原样，`.example.com` 就是连子域名的）
-#[cfg(debug_assertions)]
-pub fn add(wv: &WebView, ck: &Cookie, done: impl FnOnce(Result<(), String>) + 'static) {
+/// 往登录存储里放一个 cookie（域名原样，`.example.com` 就是连子域名的，`x.com` 只给这一个主机）。
+/// `same_site` 是 chrome.cookies 的写法（no_restriction / lax / strict），没有或 unspecified 时用 libsoup 的默认。
+/// 「在浏览器里登录」交回来的（`add_all`）和测试钩子用
+pub fn add(wv: &WebView, ck: &Cookie, same_site: Option<&str>, done: impl FnOnce(Result<(), String>) + 'static) {
     let cm = match cookie_manager(wv) {
         Ok(cm) => cm,
         Err(e) => return done(Err(e)),
     };
     let mut c = soup::Cookie::new(&ck.name, &ck.value, &ck.domain, &ck.path, -1);
     c.set_secure(ck.secure);
+    c.set_http_only(ck.http_only);
+    match same_site {
+        Some("no_restriction") => c.set_same_site_policy(soup::SameSitePolicy::None),
+        Some("lax") => c.set_same_site_policy(soup::SameSitePolicy::Lax),
+        Some("strict") => c.set_same_site_policy(soup::SameSitePolicy::Strict),
+        _ => {}
+    }
     if let Some(t) = ck.expires.and_then(|t| glib::DateTime::from_unix_utc(t).ok()) {
         c.set_expires(&t);
     }
     cm.add_cookie(&mut c, None::<&gio::Cancellable>, move |r| done(r.map_err(|e| e.to_string())));
+}
+
+/// 「在浏览器里登录」：插件交回来的一批 cookie 放进登录存储，全部放完交出放进了几个（WebKitGTK 不收的跳过、记日志，不报错）
+pub fn add_all(wv: &WebView, cookies: Vec<BrowserCookie>, done: impl FnOnce(Result<usize, String>) + 'static) {
+    let total = cookies.len();
+    if total == 0 {
+        return done(Ok(0));
+    }
+    let done: Rc<RefCell<Option<Done<usize>>>> = Rc::new(RefCell::new(Some(Box::new(done))));
+    let left = Rc::new(Cell::new(total));
+    let ok = Rc::new(Cell::new(0usize));
+    for b in cookies {
+        let (left, ok, done) = (left.clone(), ok.clone(), done.clone());
+        let what = format!("{}@{}", b.cookie.name, b.cookie.domain);
+        add(wv, &b.cookie, b.same_site.as_deref(), move |r| {
+            match r {
+                Ok(()) => ok.set(ok.get() + 1),
+                Err(e) => tracing::info!("登录存储没收下 cookie {what}：{e}"),
+            }
+            left.set(left.get() - 1);
+            if left.get() == 0 {
+                if let Some(f) = done.borrow_mut().take() {
+                    f(Ok(ok.get()));
+                }
+            }
+        });
+    }
 }
 
 // ------------------------------------------------------------------ 拦截规则

@@ -150,5 +150,9 @@
   "重新复刻": "Reconstruir de nuevo",
   "经 magpie 重写成 HTML / CSS": "Reescribir en HTML / CSS con magpie",
   "插件比 Captae {version} 旧，到扩展程序页面点「重新加载」": "La extensión es más antigua que Captae {version}. Haz clic en “Volver a cargar” en la página de extensiones",
-  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "Este sitio ya tiene un proyecto reconstruido con IA. Al empezar, el anterior se moverá entero a la {trash}."
+  "这个网站已经有 AI 复刻的工程，开始以后旧的会整个移到{trash}。": "Este sitio ya tiene un proyecto reconstruido con IA. Al empezar, el anterior se moverá entero a la {trash}.",
+  "正在打开登录页…": "Abriendo la página de inicio de sesión…",
+  "这次登录已经结束": "Este inicio de sesión ya terminó",
+  "回到 Captae，在登录窗口里再点一次「在浏览器里登录」。": "Vuelve a Captae y haz clic otra vez en “Iniciar sesión en el navegador” en la ventana de inicio de sesión.",
+  "没能连上 Captae": "No se pudo conectar con Captae"
 }

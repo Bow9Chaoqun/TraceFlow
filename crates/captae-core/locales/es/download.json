@@ -378,5 +378,36 @@
   "这段文字里有{n}个链接，一次给一个": {
     "one": "Este texto tiene {n} enlace. Pasa uno cada vez",
     "other": "Este texto tiene {n} enlaces. Pasa uno cada vez"
-  }
+  },
+  "{site} 的 {n} 张图": {
+    "one": "{n} imagen de {site}",
+    "other": "{n} imágenes de {site}"
+  },
+  "这是图集，一共 {n} 张，其中 {live} 张是实况": {
+    "one": "Es una publicación de imágenes con {n} imagen. Live Photos: {live}",
+    "other": "Es una publicación de imágenes con {n} imágenes. Live Photos: {live}"
+  },
+  "这是图集，一共 {n} 张": {
+    "one": "Es una publicación de imágenes con {n} imagen",
+    "other": "Es una publicación de imágenes con {n} imágenes"
+  },
+  "这条帖子现在读出来不是图集了，重新粘一次链接试试": "Esta publicación ya no se lee como publicación de imágenes. Prueba a pegar el enlace otra vez",
+  "重新下没下成的 {n} 张": {
+    "one": "Descargando de nuevo {n} imagen que faltaba",
+    "other": "Descargando de nuevo {n} imágenes que faltaban"
+  },
+  "这条帖子的图一张都没下成，过一会儿再试": "No se descargó ninguna imagen de esta publicación. Vuelve a intentarlo en un rato",
+  "{n} 张没下成，可以点「重试」只下这几张": {
+    "one": "{n} imagen no se descargó. Pulsa Reintentar para descargar solo esa",
+    "other": "{n} imágenes no se descargaron. Pulsa Reintentar para descargar solo esas"
+  },
+  "这是图集，没有视频，用不着试看片段": "Es una publicación de imágenes sin vídeo, así que no hay nada que previsualizar",
+  "图集 · {n} 张": {
+    "one": "Publicación de imágenes · {n} imagen",
+    "other": "Publicación de imágenes · {n} imágenes"
+  },
+  "这是图集，预设里下载之后的步骤不做": "Es una publicación de imágenes, así que se omiten los pasos del preajuste posteriores a la descarga",
+  "小红书说这条笔记暂时看不了：可能已经删了，或者链接不完整，用 App 里「分享」复制的完整链接试试": "RedNote dice que esta nota no se puede ver ahora. Puede que se haya borrado o que el enlace esté incompleto. Prueba con el enlace completo de Compartir en la app",
+  "{title} · 实况": "{title} · Live Photo",
+  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "Este archivo ya está en la carpeta de destino (se descargó antes), así que no se volvió a descargar"
 }

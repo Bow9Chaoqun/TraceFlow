@@ -1098,7 +1098,7 @@ impl Host {
                 let c = self.app().await;
                 let mut app_version: Option<String> = None;
                 if let (Some(c), false) = (&c, m["test"].as_bool().unwrap_or(false)) {
-                    if let Ok(v) = c.hello(m["version"].as_str(), m["browser"].as_str(), self.browser).await {
+                    if let Ok(v) = c.hello(m["version"].as_str(), m["browser"].as_str(), self.browser, &m["caps"]).await {
                         app_version = v["version"].as_str().map(String::from);
                     }
                 }
@@ -1258,6 +1258,16 @@ impl Host {
             "web-import" => {
                 let c = if m["launch"].as_bool() == Some(true) { ensure_app(paths).await } else { self.app().await }.ok_or_else(not_running)?;
                 c.web_import(&json!({"session": m["session"], "kind": m["kind"], "meta": m["meta"]})).await
+            }
+            // 在浏览器里登录（login.rs 的 Handoff）：插件的过渡页拿着令牌来报到；等登录期间交来这个网站的 cookies。
+            // 只转给开着的 Captae（令牌是它这一次生成的，没开就是这次登录已经结束），不拉起 Captae
+            "login-begin" => {
+                let c = self.app().await.ok_or_else(crate::login::handoff_gone)?;
+                c.login_begin(m["token"].as_str().unwrap_or_default()).await
+            }
+            "login-cookies" => {
+                let c = self.app().await.ok_or_else(crate::login::handoff_gone)?;
+                c.login_cookies(m["token"].as_str().unwrap_or_default(), &m["cookies"]).await
             }
             _ => bail!("unknown message type {ty}"),
         }
@@ -1669,6 +1679,13 @@ mod tests {
         let host = Host { browser: Some("edge"), ..host };
         host.handle("hello", &json!({"type": "hello", "test": true})).await.unwrap();
         assert_eq!(core.extension_status().browser.as_deref(), Some("chrome"));
+        // 旧版插件不报 caps；新版报 login（在浏览器里登录）
+        assert!(!core.extension_status().can_login());
+        host.handle("hello", &json!({"type": "hello", "version": "0.4.0", "browser": "chrome", "caps": ["login"]})).await.unwrap();
+        assert!(core.extension_status().can_login());
+        // 在浏览器里登录：桌面端没登记（这个测试里没有登录窗口）时插件收到 LOGIN_GONE
+        let e = host.handle("login-begin", &json!({"token": "t"})).await.unwrap_err();
+        assert_eq!(crate::errors::code_in(&e), Some("LOGIN_GONE"));
     }
 
     #[test]

@@ -81,6 +81,10 @@ export type Job = {
   fail?: Failure;
   /** 只下一段（任务的 fmt 后面也写着「只下 1:23–4:56」） */
   section?: Section;
+  /** 图集（小红书图文、抖音图集）：一共几张、下好几张、其中几张实况、几张没下成 */
+  gallery?: { n: number; done: number; live?: number; failed?: number };
+  /** 停在选条目时，这个列表是什么：频道、播放列表、播客能订阅；多视频帖子是 post */
+  listKind?: "channel" | "playlist" | "podcast" | "post";
   /** 播放列表 / 多视频帖子：停在 state=pause、phase=probe，等用户选条目 */
   choose?: boolean;
   entries?: Entry[];
@@ -119,6 +123,8 @@ export type Settings = {
   aiAutoCategorize?: boolean;
   /** 分类时，看不出内容的素材附上封面给模型看 */
   aiSendCovers?: boolean;
+  /** 重新编码成 H.264 时先用显卡（转换、嵌字幕、精确剪、拼接），默认开；显卡编不了自动换回普通编码 */
+  hwEncode?: boolean;
   ytdlpPath: string;
   ffmpegPath: string;
   aria2Path?: string;
@@ -223,6 +229,7 @@ export type Boot = {
 export type CaptaeEvent =
   | { type: "job"; job: Job }
   | { type: "job_removed"; id: number }
+  | { type: "subs"; fresh: number; news: { id: number; title: string; n: number; held?: boolean }[] }
   | { type: "finished"; id: number; title: string; path: string; asset_id?: number | null }
   | { type: "library" }
   | { type: "agent_call"; call: CallRecord }
@@ -247,6 +254,8 @@ export type AppUpdateStatus = {
   state: "idle" | "checking" | "downloading" | "ready" | "available" | "installing";
   /** 查到的新版本 */
   latest?: string | null;
+  /** 新版本的更新说明：latest.json 的 notes 原文（一行 JSON：语言 → 一条条），lib/releaseNotes.ts 解析；老版本发的认不出就当没有 */
+  notes?: string | null;
   /** 下载进度 0–1，不知道总大小时为空 */
   progress?: number | null;
   lastCheck?: number | null;
@@ -297,6 +306,9 @@ export type LoginBarState = {
   auto: boolean;
   /** 和主界面一样的语言 */
   lang?: string;
+  /** 在浏览器里登录（通行密钥、浏览器里存的密码在这个窗口里用不了）。只在登录时有，验证时是 null。
+   *  ready 平时；waiting 已经在浏览器里打开了登录页，等插件把登录状态交回来（name 是浏览器的名字）；noext 浏览器里的 Captae 插件没连上 */
+  browser?: { state: "ready" | "noext" } | { state: "waiting"; name: string } | null;
 };
 
 /** yt-dlp 用的 JS 运行时（tools.rs 的 JsRuntime） */

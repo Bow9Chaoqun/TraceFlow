@@ -35,7 +35,6 @@
   "还要约{n}分钟": "Encore environ {n} min",
   "还要 1 小时以上": "Encore plus d’une heure",
   "微信视频号": "WeChat Channels",
-  "暂不支持，这次还下不了": "Pas encore pris en charge",
   "{site} 视频": "Vidéo {site}",
   "会自动选最清晰的版本": "Choisit automatiquement la meilleure qualité",
   "在线视频（M3U8）": "Vidéo en ligne (M3U8)",
@@ -134,6 +133,14 @@
   "登录好以后点「完成」": "Connectez-vous, puis cliquez sur « Terminé »",
   "验证在{site}自己的网页里完成，Captae 不会替你点。验证结果只留在这台电脑上，在「设置 › 已登录的网站」里可以清除。": "La vérification se fait sur la page de {site} elle-même, et Captae ne clique sur rien à votre place. Le résultat reste uniquement sur cet ordinateur ; vous pouvez l’effacer dans « Réglages › Sites connectés ».",
   "账号密码直接交给{site}，Captae 看不到。登录状态只留在这台电脑上，在「设置 › 已登录的网站」里随时可以退出。": "Votre identifiant et votre mot de passe sont envoyés directement à {site}, et Captae ne les voit pas. Votre connexion reste uniquement sur cet ordinateur ; vous pouvez vous déconnecter à tout moment dans « Réglages › Sites connectés ».",
+  "在浏览器里登录": "Se connecter dans le navigateur",
+  "回到这里登录": "Se connecter ici",
+  "在{browser}里登录好会自动带回来": "Connectez-vous dans {browser}, Captae le récupère automatiquement",
+  "在{browser}里登录好以后，回到这里点「完成」": "Connectez-vous dans {browser}, puis revenez ici et cliquez sur « Terminé »",
+  "浏览器里的 Captae 插件没有连上": "L’extension Captae du navigateur n’est pas connectée",
+  "要用通行密钥或浏览器里存的密码，点「在浏览器里登录」。账号密码直接交给{site}，Captae 看不到。": "Pour utiliser une clé d’accès ou un mot de passe enregistré dans le navigateur, cliquez sur « Se connecter dans le navigateur ». Votre identifiant et votre mot de passe sont envoyés directement à {site}, et Captae ne les voit pas.",
+  "已经在{browser}里打开登录页，通行密钥和存好的密码都能用。登录状态只交给这台电脑上的 Captae。": "La page de connexion est ouverte dans {browser}, où les clés d’accès et les mots de passe enregistrés fonctionnent. Votre connexion n’est transmise qu’à Captae sur cet ordinateur.",
+  "在「<link>浏览器插件</link>」页里装好插件、确认它开着，再点一次「在浏览器里登录」。": "Installez l’extension depuis la page « <link>Extension de navigateur</link> », vérifiez qu’elle est activée, puis cliquez à nouveau sur « Se connecter dans le navigateur ».",
   "加密连接": "Connexion sécurisée",
   "这个网页没有加密，别在这里输密码": "Cette page n’est pas chiffrée : n’y saisissez pas de mot de passe",
   "取消": "Annuler",
@@ -185,5 +192,41 @@
   },
   "没有检查成": "Vérification impossible",
   "已经是最新的": "Déjà à jour",
-  "打开": "Ouvrir"
+  "打开": "Ouvrir",
+  "这一版有什么新内容": "Nouveautés de cette version",
+  "从 {from} 到 {to} 的新内容": "Nouveautés de {from} à {to}",
+  "在网页上看完整说明": "Notes complètes sur le web",
+  "好的": "OK",
+  "松手放进素材库": "Déposez pour ajouter à la bibliothèque",
+  "松手开始下载": "Déposez pour télécharger",
+  "视频、声音和图片；文件留在原来的位置": "Vidéos, audio et images. Les fichiers restent où ils sont",
+  "放进素材库{n}个": {
+    "one": "{n} élément ajouté à la bibliothèque",
+    "other": "{n} éléments ajoutés à la bibliothèque"
+  },
+  "{n}个已经在素材库里了": {
+    "one": "{n} était déjà dans la bibliothèque",
+    "other": "{n} étaient déjà dans la bibliothèque"
+  },
+  "{n}个不是视频、声音或图片，跳过了": {
+    "one": "{n} fichier ignoré : ce n’est ni une vidéo, ni de l’audio, ni une image",
+    "other": "{n} fichiers ignorés : ce ne sont ni des vidéos, ni de l’audio, ni des images"
+  },
+  "已经在素材库里了": "Déjà dans la bibliothèque",
+  "没有放进素材库": "Rien n’a été ajouté à la bibliothèque",
+  "正在放进素材库": "Ajout à la bibliothèque",
+  "{n}个文件夹打不开": {
+    "one": "Impossible d’ouvrir {n} dossier",
+    "other": "Impossible d’ouvrir {n} dossiers"
+  },
+  "一次最多放 500 个，剩下的再拖一次": "500 au maximum à la fois. Déposez à nouveau pour le reste",
+  "拖进来的东西里没有视频、声音或图片": "Ce que vous avez déposé ne contient ni vidéos, ni audio, ni images",
+  "只认分享出来的链接（weixin.qq.com/sph/…）": "Un autre lien Channels est en cours de lecture. Celui-ci suit",
+  "订阅": "Abonnements",
+  "{title}有{n}个新视频": {
+    "one": "{title} a {n} nouvelle vidéo",
+    "other": "{title} a {n} nouvelles vidéos"
+  },
+  "一次太多，没有自动下载，去「订阅」里挑着下": "Trop nombreuses pour un téléchargement automatique. Choisissez celles que vous voulez dans Abonnements",
+  "暂不支持，这次还下不了": "Pas encore pris en charge"
 }

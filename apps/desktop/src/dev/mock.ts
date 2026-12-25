@@ -18,7 +18,8 @@
 //   &tour         官网「桌面」演示用（src/site/desk.tsx）：下载快 10 倍（312 MB 约 5 秒）、读取 1.4 秒；YouTube 链接读到以后让人挑清晰度；
 //                 官网用 postMessage({ captaeDemo: "clipboard", url }) 告诉它「刚复制了链接」，它照真后端那样弹出剪贴板提示
 //   &lang=en      界面换成这种语言（en、zh-TW、ja、ko、de、es、fr），演示数据也跟着换（mock-i18n.ts；不带就是中文，截图照旧）
-//   #/login-bar    登录窗口里的工具条（&bar=verify 人机验证、&bar=insecure 没加密的网页、&bar=other 没有登录规则的网站）
+//   #/login-bar    登录窗口里的工具条（&bar=verify 人机验证、&bar=insecure 没加密的网页、&bar=other 没有登录规则的网站、
+//                  &bar=browser 在浏览器里登录中、&bar=browser-other 没有登录规则的网站在浏览器里登录中、&bar=noext 浏览器里的插件没连上）
 // 带 &still 时先清掉界面偏好（localStorage 里 captae3: 开头的），每张截图都从同一个状态开始。
 //
 // 素材库、AI 助手、浏览器插件三页的演示命令分别在 mock-library.ts、mock-agent.ts、mock-extension.ts；设置 › 手机在 mock-remote.ts（&phone=off|none|void|err）。
@@ -27,6 +28,7 @@ import { AGENT_TOOLS, agentHandlers, DEMO_PRESETS, demoCalls } from "./mock-agen
 import { extensionHandlers } from "./mock-extension";
 import { libraryHandlers } from "./mock-library";
 import { categoryHandlers } from "./mock-categories";
+import { subsHandlers } from "./mock-subs";
 import { remoteHandlers } from "./mock-remote";
 import { updateHandlers } from "./mock-update";
 import bbb from "./img/bbb-frank.jpg";
@@ -130,13 +132,19 @@ const demoSites = (): DemoSite[] => [
 function demoBar() {
   switch (q.get("bar")) {
     case "verify":
-      return { kind: "verify", site: "douyin", name: "抖音", host: "douyin.com", secure: true, waiting: 1, auto: false };
+      return { kind: "verify", site: "douyin", name: "抖音", host: "douyin.com", secure: true, waiting: 1, auto: false, browser: null };
     case "insecure":
-      return { kind: "login", site: "host:video.example.com", name: "video.example.com", host: "video.example.com", secure: false, waiting: 2, auto: false };
+      return { kind: "login", site: "host:video.example.com", name: "video.example.com", host: "video.example.com", secure: false, waiting: 2, auto: false, browser: { state: "ready" } };
     case "other":
-      return { kind: "login", site: "host:example.com", name: "example.com", host: "example.com", secure: true, waiting: 0, auto: false };
+      return { kind: "login", site: "host:example.com", name: "example.com", host: "example.com", secure: true, waiting: 0, auto: false, browser: { state: "ready" } };
+    case "browser":
+      return { kind: "login", site: "youtube", name: "YouTube", host: "accounts.google.com", secure: true, waiting: 1, auto: true, browser: { state: "waiting", name: "Chrome" } };
+    case "browser-other":
+      return { kind: "login", site: "host:example.com", name: "example.com", host: "example.com", secure: true, waiting: 0, auto: false, browser: { state: "waiting", name: "Arc" } };
+    case "noext":
+      return { kind: "login", site: "youtube", name: "YouTube", host: "accounts.google.com", secure: true, waiting: 1, auto: true, browser: { state: "noext" } };
     default:
-      return { kind: "login", site: "youtube", name: "YouTube", host: "accounts.google.com", secure: true, waiting: 1, auto: true };
+      return { kind: "login", site: "youtube", name: "YouTube", host: "accounts.google.com", secure: true, waiting: 1, auto: true, browser: { state: "ready" } };
   }
 }
 
@@ -396,6 +404,64 @@ function demoJobs(): Job[] {
       path: "/Users/demo/Movies/Captae/Tears of Steel 4K.mp4",
       assetId: 126,
     }),
+    // 图集：小红书图文、抖音图集（?gallery 时才有）
+    ...(q.has("gallery")
+      ? [
+          job({
+            id: 67,
+            title: "Blender 开放电影的 9 张剧照，第 3 张是实况",
+            url: "https://www.xiaohongshu.com/explore/6745a2b1000000001d03c1e2?xsec_token=AB",
+            plat: "xiaohongshu",
+            fmt: "图集 · 9 张",
+            thumb: IMG.tos5,
+            size: 0,
+            got: 7.4,
+            speed: 2.1,
+            state: "run",
+            phase: "dl",
+            pri: 0,
+            gallery: { n: 9, done: 3, live: 1 },
+          }),
+          job({
+            id: 68,
+            title: "开放电影海报合集",
+            url: "https://www.douyin.com/note/7442153377129139491",
+            plat: "douyin",
+            fmt: "图集 · 12 张",
+            thumb: IMG.sintel1,
+            size: 31,
+            got: 31,
+            state: "done",
+            phase: "done",
+            doneAt: t - 3 * MIN,
+            path: "/Users/demo/Pictures/Captae/开放电影海报合集",
+            assetId: 119,
+            gallery: { n: 12, done: 10, failed: 2 },
+          }),
+        ]
+      : []),
+    // 粘了一个频道的链接，停在选条目（?chan 时才有）：能顺便订阅
+    ...(q.has("chan")
+      ? [
+          job({
+            id: 66,
+            title: "Blender Studio · 频道里最新的视频",
+            url: "https://www.youtube.com/@BlenderStudio/videos",
+            plat: "youtube",
+            thumb: IMG.bbb,
+            state: "pause",
+            phase: "probe",
+            pri: -1,
+            choose: true,
+            listKind: "channel",
+            entries: [
+              { id: "c1", n: 1, item: 1, title: "Sprite Fright · 幕后：怎么做毛茸茸的蘑菇", dur: 860, thumb: IMG.tos1, url: "https://www.youtube.com/watch?v=sf1" },
+              { id: "c2", n: 2, item: 2, title: "Charge · 开放电影正片", dur: 252, thumb: IMG.tos5, url: "https://www.youtube.com/watch?v=charge1" },
+              { id: "c3", n: 3, item: 3, title: "Big Buck Bunny 4K 重制花絮", dur: 634, thumb: IMG.bbb, url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
+            ],
+          }),
+        ]
+      : []),
     job({
       id: 14,
       title: "Elephants Dream · 原声",
@@ -972,6 +1038,8 @@ export function createMock() {
     login_bar_state: () => ({ ...demoBar(), lang: q.get("lang") || "zh-CN" }),
     login_done: () => undefined,
     login_cancel: () => undefined,
+    login_browser: () => undefined,
+    login_show_extension: () => undefined,
     // 下载引擎和网络（结构照 updater.rs 的 status / Report、net.rs 的 status）
     engine_status: () => ({
       version: "2026.10.26",
@@ -1051,6 +1119,10 @@ export function createMock() {
     },
     copy_text: () => undefined,
     reveal: () => undefined,
+    // 拖进窗口、复制文件（shell/DropZone.tsx、library/act.ts）：演示里不真的读文件、写剪贴板
+    library_import: ({ paths }) => ({ added: [], existed: [], skipped: (paths as string[]).length }),
+    copy_files: ({ ids }) => (ids as number[]).length,
+    drag_link: () => null,
     open_url: () => undefined,
     open_path: () => undefined,
     site_open: () => "http://127.0.0.1:50000/__captae/enter?t=0&to=%2F",
@@ -1063,7 +1135,7 @@ export function createMock() {
     window_ctl: () => undefined,
   };
 
-  const tables = [core, libraryHandlers, categoryHandlers, agentHandlers, extensionHandlers, remoteHandlers, updateHandlers];
+  const tables = [core, libraryHandlers, categoryHandlers, agentHandlers, extensionHandlers, remoteHandlers, updateHandlers, subsHandlers];
 
   // 等界面画出来、下载页订阅了事件再发（截图时也要等一下）
   if (q.has("wait")) setTimeout(() => void core.login_open({ jobId: 27, kind: "login" }, ctx), STILL ? 400 : 1200);
