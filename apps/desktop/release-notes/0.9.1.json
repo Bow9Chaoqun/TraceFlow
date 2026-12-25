@@ -1,0 +1,29 @@
+{
+  "version": "0.9.1",
+  "notes": {
+    "zh-CN": [
+      "插件：Instagram 封面直接显示发布日期和时分，不用点开；带 `~` 的是估算时间"
+    ],
+    "zh-TW": [
+      "擴充功能：Instagram 封面直接顯示發布日期和時分，不用點開；帶 `~` 的是估算時間"
+    ],
+    "en": [
+      "Extension: Instagram covers show the date and time without opening the post; “~” marks an estimate"
+    ],
+    "ja": [
+      "拡張機能：Instagramのサムネイルに投稿を開かなくても日時を表示。「~」は推定時刻です"
+    ],
+    "ko": [
+      "확장 프로그램: 게시물을 열지 않아도 Instagram 썸네일에 날짜와 시간 표시. ‘~’는 추정 시간입니다"
+    ],
+    "de": [
+      "Erweiterung: Instagram-Vorschaubilder zeigen Datum und Uhrzeit, ohne den Beitrag zu öffnen; „~“ steht für eine Schätzung"
+    ],
+    "es": [
+      "Extensión: las portadas de Instagram muestran fecha y hora sin abrir la publicación; «~» indica una estimación"
+    ],
+    "fr": [
+      "Extension : les vignettes Instagram affichent la date et l’heure sans ouvrir la publication ; « ~ » indique une estimation"
+    ]
+  }
+}
