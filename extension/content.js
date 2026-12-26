@@ -1445,6 +1445,11 @@
   let menu = null; // {el, o, v, open, m, opts}
   const REC_MAX = 1080;
 
+  /** 浏览器自己能下的：这几个网站上一条作品的地址（首页、搜索页不算） */
+  function browserCan(url) {
+    return typeof FBIGParser !== 'undefined' && !!FBIGParser.detectPlatform(url) && !!(FBIGParser.extractTargetId(url) || FBIGParser.isVideoOrPostUrl(url));
+  }
+
   /** 菜单里的选项：[{ch, label, fmt, rec, size, sub, cover}] */
   function menuOptions(m, p) {
     const out = [];
@@ -1594,19 +1599,17 @@
       } else if (mm.probeErr) {
         const f = mm.probeErr.fail;
         const k = f ? failOf(f) : null;
-        if (/HOST_MISSING|HOST_BROKEN|APP_NOT_RUNNING|HOST_GONE|TIMEOUT/.test(mm.probeErr.code || mm.probeErr.message)) {
-          kids.push(h('div', { class: 'cx-note', style: 'margin:2px 4px 6px' }, icon('info', 16), h('div', { class: 'grow', text: tr('读不到清晰度：Captae 没有连上。点下面会先打开 Captae。') })));
+        // Captae 没开、没装：作品页的视频不靠它也能下，由浏览器来（和面板上的「下载原片」同一条路）
+        const offline = /HOST_MISSING|HOST_BROKEN|APP_NOT_RUNNING|HOST_GONE|TIMEOUT/.test(mm.probeErr.code || mm.probeErr.message);
+        const alone = (offline || f && ['need_verify', 'need_login', 'unsupported', 'rate_limited'].includes(f.code)) && browserCan(m.url);
+        if (offline) {
+          kids.push(h('div', { class: 'cx-note', style: 'margin:2px 4px 6px' }, icon('info', 16), h('div', { class: 'grow', text: alone ? tr('读不到清晰度：Captae 没有连上。可以直接用浏览器下载；交给 Captae 会先打开它。') : tr('读不到清晰度：Captae 没有连上。点下面会先打开 Captae。') })));
         } else {
           const hint = f ? hintOf(f, mm.probeErr.login) : '';
           kids.push(h('div', { class: 'cx-note', data: { tone: k ? k.tone : 'warn' }, style: 'margin:2px 4px 6px' }, icon(k ? k.ico : 'alert', 16), h('div', { class: 'grow' }, (f && f.message) || mm.probeErr.message, hint ? h('small', { text: hint }) : null)));
         }
         opts = f && ['drm', 'unavailable', 'no_media'].includes(f.code) ? [] : [{ ch: { q: 'best' }, label: tr('仍然交给 Captae'), sub: tr('按最清晰的下载'), size: '' }];
-        if (f && ['need_verify', 'need_login', 'unsupported', 'rate_limited'].includes(f.code)) {
-          try {
-            const host = new URL(m.url).hostname;
-            if (['douyin.com','kuaishou.com','xiaohongshu.com','tiktok.com','instagram.com','facebook.com','x.com','twitter.com'].some(d => host === d || host.endsWith('.'+d))) opts.unshift({ tracecut: true, label: tr('用浏览器下载'), size: '' });
-          } catch { /* No recognized work URL */ }
-        }
+        if (alone) opts.unshift({ tracecut: true, label: tr('用浏览器下载'), size: '', rec: offline });
       } else {
         opts = menuOptions(m, mm.probe);
         opts.push(...subOptions(mm.probe, false));

@@ -207,6 +207,7 @@
   "在 Captae 里选要下的": "Elige qué descargar en Captae",
   "交给 Captae，列出全部视频，选好再下": "Captae muestra todos los vídeos para que elijas",
   "读不到清晰度：Captae 没有连上。点下面会先打开 Captae。": "No se pueden cargar las calidades: Captae no está conectado. Al elegir una opción abajo, primero se abrirá Captae.",
+  "读不到清晰度：Captae 没有连上。可以直接用浏览器下载；交给 Captae 会先打开它。": "No se pueden cargar las calidades: Captae no está conectado. Puedes descargar con el navegador; si se lo pasas a Captae, primero se abrirá Captae.",
   "仍然交给 Captae": "Enviar a Captae igualmente",
   "按最清晰的下载": "Se descarga en la mejor calidad",
   "封面图": "Miniatura",

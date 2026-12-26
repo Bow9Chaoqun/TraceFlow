@@ -3662,7 +3662,7 @@
         const parsed = extractForCurrentUrl();
         const media = await resolveMediaForCurrentPage(expected);
         if ((!media?.imageUrls?.length && !media?.videoUrl) || idFor(location.href) !== expected) return {ok:false};
-        return {ok:true, url:location.href, result:{...parsed,...media,title:document.title}};
+        return {ok:true, url:location.href, result:{...parsed,...media,title:workStatsById.get(expected)?.title || document.title}};
       })().then(sendResponse, () => sendResponse({ok:false}));
       return true;
     }

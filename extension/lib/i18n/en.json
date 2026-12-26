@@ -207,6 +207,7 @@
   "在 Captae 里选要下的": "Choose what to download in Captae",
   "交给 Captae，列出全部视频，选好再下": "Captae lists all the videos for you to pick from",
   "读不到清晰度：Captae 没有连上。点下面会先打开 Captae。": "Can't load qualities: Captae isn't connected. Choosing below opens Captae first.",
+  "读不到清晰度：Captae 没有连上。可以直接用浏览器下载；交给 Captae 会先打开它。": "Can't load qualities: Captae isn't connected. You can download in the browser; sending it to Captae opens Captae first.",
   "仍然交给 Captae": "Send to Captae anyway",
   "按最清晰的下载": "Downloads in the best quality",
   "封面图": "Thumbnail",

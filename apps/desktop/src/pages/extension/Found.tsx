@@ -121,7 +121,7 @@ const FoundRow = memo(function FoundRow({ s, layoutOn }: { s: Sniffed; minute: n
 /* ---------------- 插件能做什么 ---------------- */
 
 const FEATS: [HugeIcon, Key, Key][] = [
-  [Download04Icon, N_("视频上多两个按钮"), N_("「下载」选清晰度存到电脑上，「发给 AI」整理好文字稿和关键画面")],
+  [Download04Icon, N_("在网页上就能下载"), N_("「下载」选清晰度存到电脑上，「发给 AI」整理好文字稿和关键画面")],
   [PlayListIcon, N_("工具栏里列出这个页面能下载的"), N_("视频、声音、图片，还有网页里的在线视频（M3U8）")],
   [ClipboardIcon, N_("复制视频链接时问一句"), N_("要不要用 Captae 下载，下过的会告诉你")],
   [LinkSquare02Icon, N_("右键菜单"), N_("在链接、视频、图片上点右键「用 Captae 下载」")],
