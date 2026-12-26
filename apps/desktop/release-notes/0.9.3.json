@@ -1,0 +1,29 @@
+{
+  "version": "0.9.3",
+  "notes": {
+    "zh-CN": [
+      "插件：客户端没开时，下载菜单里也能直接「用浏览器下载」，Facebook 等 7 个平台可用"
+    ],
+    "zh-TW": [
+      "擴充功能：桌面應用沒開時，下載選單裡也能直接「用瀏覽器下載」，Facebook 等 7 個平台可用"
+    ],
+    "en": [
+      "Extension: the download menu now offers “Download in browser” when the desktop app isn’t open, on Facebook and 6 other sites"
+    ],
+    "ja": [
+      "拡張機能：デスクトップアプリを開いていなくても、ダウンロードメニューから「ブラウザでダウンロード」を選べるように（Facebook など7サイト）"
+    ],
+    "ko": [
+      "확장 프로그램: 데스크톱 앱이 꺼져 있어도 다운로드 메뉴에서 ‘브라우저로 다운로드’를 선택할 수 있음(Facebook 등 7개 사이트)"
+    ],
+    "de": [
+      "Erweiterung: Das Download-Menü bietet jetzt „Im Browser herunterladen“, auch wenn die Desktop-App nicht geöffnet ist (Facebook und 6 weitere Websites)"
+    ],
+    "es": [
+      "Extensión: el menú de descarga ofrece «Descargar con el navegador» aunque la app de escritorio no esté abierta (Facebook y otros 6 sitios)"
+    ],
+    "fr": [
+      "Extension : le menu de téléchargement propose « Télécharger via le navigateur » même si l’application de bureau n’est pas ouverte (Facebook et 6 autres sites)"
+    ]
+  }
+}
