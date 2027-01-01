@@ -228,7 +228,7 @@ export function errHint(c: CallRecord): string {
   }
   switch (e.code) {
     case "need_login":
-      return t("在 Captae 里登录这个网站以后，让 AI 再试一次");
+      return t("在浏览器里登录这个网站（要装着插件），或者在 Captae 里登录，再让 AI 试一次");
     case "need_verify":
       return t("在 Captae 打开的网页里点一下验证，再让 AI 试一次");
     case "drm":

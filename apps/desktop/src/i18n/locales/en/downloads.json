@@ -44,6 +44,7 @@
   "下载失败": "Download failed",
   "登录一次，以后遇到年龄限制、会员视频会自动带上": "Sign in once, and it's used automatically for age-restricted and members-only videos",
   "在 Captae 里登录一次，以后下这个网站会自动带上": "Sign in once in Captae, and downloads from this site will use it automatically",
+  "在浏览器里登录着{site}就行，不用在 Captae 里登录。登录好了点重试": "Being signed in to {site} in your browser is enough; no need to sign in here. Once you are, click Retry",
   "YouTube 要登录账号才能确认，登录好会自动接着下": "YouTube needs you to sign in to confirm. The download continues once you sign in.",
   "在弹出的网页里完成验证，点「完成」以后接着下载": "Finish verifying on the page that opens, then click “Done” to continue",
   "打开网页以后，点工具栏上的 Captae 图标，选要下的图片": "Open the page, click the Captae icon in the toolbar, and choose the images to download",

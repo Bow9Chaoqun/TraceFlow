@@ -308,6 +308,9 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 
 1. **浏览器插件带来的**：插件发下载、读取信息、发给 AI 时带上这个网站（标签页的主域名 + 媒体地址的主机名）的 cookies 和浏览器的 User-Agent。
    工具栏面板有「带上这个网站的登录状态」开关，按网站分别记，默认开。只给这一次用，不写进 `queue.json`、不进任务记录和错误原文、不给 AI 助手。
+   在 Captae 里直接提交的、AI 助手提交的也用它（`browser_login.rs`）：下载前登记「要这个网址的登录状态」，插件每 2 秒经宿主来问一次（`browser-login`），按同一个开关交回；
+   几个浏览器都装了插件时用登录着的那一份，最多等 8 秒，没有插件在时不等。YouTube 仍然只在报要登录时才要。浏览器里没登录、Captae 里登录过的，用下面第 2 种。
+   插件连着时，界面上「要登录」的失败给「重试」，不打开 Captae 的登录窗口。
 2. **Captae 里登录过的网站**：登录窗口里登录过 / 验证过的网站，读登录窗口自己的存储。
 3. **读浏览器的登录状态**：设置里「也读取浏览器里的登录状态」，默认关（读 Chrome 会弹钥匙串授权，读 Safari 要「完全磁盘访问」）。用 yt-dlp `--cookies-from-browser`，
    只有 yt-dlp 会用（直链、M3U8 用不上）。可选 Chrome、Safari、Edge、Brave、Firefox、Vivaldi、Opera、Chromium；没有 Arc（yt-dlp 读不了 Arc 的 cookies）。

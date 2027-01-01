@@ -1251,6 +1251,10 @@ impl Host {
                 let c = self.app().await.ok_or_else(not_running)?;
                 c.browser_work(m).await
             }
+            "browser-login" => {
+                let c = self.app().await.ok_or_else(not_running)?;
+                c.browser_login(m).await
+            }
             "browser-sync" => {
                 let c = self.app().await.ok_or_else(not_running)?;
                 c.browser_sync(m).await

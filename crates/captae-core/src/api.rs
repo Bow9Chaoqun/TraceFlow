@@ -308,6 +308,12 @@ async fn browser_work(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Val
     Ok(Json(s.core.poll_browser_work(&b)))
 }
 
+/// 插件来领「要哪个网站的登录状态」、交回 cookies（browser_login.rs）
+async fn browser_login(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, StatusCode> {
+    authed(&s, &h)?;
+    Ok(Json(s.core.poll_browser_login(&b)))
+}
+
 async fn browser_sync(State(s): State<AppState>, h: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, Response> {
     authed(&s, &h).map_err(IntoResponse::into_response)?;
     let path = b["path"].as_str().unwrap_or_default();
@@ -435,6 +441,7 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         .route("/v1/hello", post(hello))
         .route("/v1/focus", post(focus))
         .route("/v1/browser/work", post(browser_work))
+        .route("/v1/browser/login", post(browser_login))
         .route("/v1/browser/sync", post(browser_sync))
         .route("/v1/web/import", post(web_import))
         .route("/v1/web/open", post(web_open))
@@ -547,6 +554,9 @@ impl Client {
     }
     pub async fn browser_work(&self, v: &Value) -> Result<Value> {
         self.post("/v1/browser/work", v).await
+    }
+    pub async fn browser_login(&self, v: &Value) -> Result<Value> {
+        self.post("/v1/browser/login", v).await
     }
     pub async fn browser_sync(&self, v: &Value) -> Result<Value> {
         self.post("/v1/browser/sync", v).await

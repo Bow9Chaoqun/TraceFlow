@@ -208,7 +208,8 @@ export function stepsOf(j: Job, s: Settings | null, fresh: [number, number] | nu
 export type FailAction = "login" | "verify" | "retry" | "open_page" | "record_live" | "change_dir" | "settings" | null;
 
 /** 后端 errors.rs 给的 action → 界面上的主按钮；第二行小字补充后端那句话没说到的 */
-export function failInfo(j: Job): { title: string; hint?: string; action: FailAction; label?: string } {
+/** ext：浏览器插件连着（lib/ext.ts）。连着时下载用浏览器里的登录，「要登录」不再打开 Captae 的登录窗口 */
+export function failInfo(j: Job, ext = false): { title: string; hint?: string; action: FailAction; label?: string } {
   const f = j.fail;
   const title = f?.message || j.err || t("下载失败");
   // 网站名字和上面那句说法用同一个（后端给的 fail.site）：「登录芒果TV」，不是「登录 mgtv.com」。
@@ -221,6 +222,7 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
   }
   switch (f?.action) {
     case "login":
+      if (ext) return { title, hint: t("在浏览器里登录着{site}就行，不用在 Captae 里登录。登录好了点重试", { site: name }), action: "retry", label: t("重试") };
       return {
         title,
         // YouTube 默认不带登录状态，只在年龄限制、会员、机器人检测时才带（计划 3.4）

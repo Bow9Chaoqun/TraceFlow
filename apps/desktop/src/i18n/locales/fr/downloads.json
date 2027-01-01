@@ -44,6 +44,7 @@
   "下载失败": "Échec du téléchargement",
   "登录一次，以后遇到年龄限制、会员视频会自动带上": "Connectez-vous une fois : votre connexion servira ensuite automatiquement pour les vidéos avec limite d’âge ou réservées aux membres",
   "在 Captae 里登录一次，以后下这个网站会自动带上": "Connectez-vous une fois dans Captae : les téléchargements depuis ce site utiliseront ensuite automatiquement votre connexion",
+  "在浏览器里登录着{site}就行，不用在 Captae 里登录。登录好了点重试": "Il suffit d’être connecté à {site} dans votre navigateur, pas besoin de se connecter dans Captae. Ensuite, cliquez sur Réessayer",
   "YouTube 要登录账号才能确认，登录好会自动接着下": "YouTube demande une connexion pour confirmer ; le téléchargement reprendra automatiquement après la connexion",
   "在弹出的网页里完成验证，点「完成」以后接着下载": "Effectuez la vérification dans la page qui s’ouvre, puis cliquez sur « Terminé » pour reprendre le téléchargement",
   "打开网页以后，点工具栏上的 Captae 图标，选要下的图片": "Ouvrez la page, cliquez sur l’icône Captae dans la barre d’outils, puis choisissez les images à télécharger",

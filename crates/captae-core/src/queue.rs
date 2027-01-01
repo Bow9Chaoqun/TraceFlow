@@ -2101,6 +2101,16 @@ impl Core {
         };
         let dir = login::auth_dir(&self.paths);
         let tools = self.toolbox();
+        // 浏览器插件在的话先用浏览器里的：用户在那里登录着，不用在 Captae 里再登录。YouTube 照旧只在要登录时才带。
+        // 浏览器里看不出登录着、Captae 里却登录过的，用 Captae 里的
+        #[cfg(feature = "desktop")]
+        if plan != login::Plan::Extension && (needed || !login::is_youtube(url) && !req.page_url.as_deref().is_some_and(login::is_youtube)) {
+            if let Some((l, signed_in)) = self.browser_login(url, req.page_url.as_deref()).await {
+                if signed_in || !matches!(plan, login::Plan::Store(_)) {
+                    return login::extension_auth(l.cookies, l.user_agent, &tools, dir).await;
+                }
+            }
+        }
         match plan {
             login::Plan::None => login::Auth::default(),
             login::Plan::Extension => login::extension_auth(req.cookies.clone(), req.user_agent.clone(), &tools, dir).await,

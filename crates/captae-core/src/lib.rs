@@ -10,6 +10,9 @@ pub mod categorize;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod api;
+// 下载前向浏览器插件要登录状态（经插件宿主和本机控制接口），只有桌面端用
+#[cfg(feature = "desktop")]
+pub mod browser_login;
 pub mod clipboard;
 pub mod config;
 pub mod detect;

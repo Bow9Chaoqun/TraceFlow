@@ -14,6 +14,7 @@ import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { Spinner } from "@/components/ui/spinner";
 import { decimal, t, tAny, tx } from "@/i18n";
 import { errText, fileSrc, invoke } from "@/lib/bridge";
+import { useExtOn } from "@/lib/ext";
 import { siteLabel } from "@/lib/detect";
 import { clock, mb, whenLabel } from "@/lib/format";
 import { REVEAL } from "@/lib/os";
@@ -158,6 +159,7 @@ type BlockProps = { j: Job; view: View; waitKind?: "login" | "verify"; site: str
 
 function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProps) {
   useSecondsUntil(view === "fail" ? j.retryAt : null);
+  const ext = useExtOn();
   switch (view) {
     case "rec":
       return <RecBlock j={j} onAskCancel={onAskCancel} />;
@@ -206,7 +208,7 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
 
     case "login":
     case "verify": {
-      const info = failInfo(j);
+      const info = failInfo(j, ext);
       return (
         <div className="cp-block cp-note" data-tone="warn">
           <Icon icon={view === "login" ? SquareLock02Icon : SecurityCheckIcon} size={16} />
@@ -236,7 +238,7 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
       );
 
     case "fail": {
-      const info = failInfo(j);
+      const info = failInfo(j, ext);
       return (
         <div className="cp-block cp-note" data-tone="err" data-shake={shake || undefined}>
           <Icon icon={AlertCircleIcon} size={16} />

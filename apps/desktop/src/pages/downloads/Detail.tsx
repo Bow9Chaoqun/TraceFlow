@@ -8,6 +8,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { decimal, t, tx } from "@/i18n";
 import { errText, openUrl } from "@/lib/bridge";
+import { useExtOn } from "@/lib/ext";
 import { host, mb } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { REVEAL } from "@/lib/os";
@@ -118,6 +119,7 @@ function PlaylistNote({ url, count, index }: { url: string; count?: number; inde
 /* ---------------- 操作 ---------------- */
 
 function Actions({ j, view, onAskCancel }: { j: Job; view: View; onAskCancel: (j: Job) => void }) {
+  const ext = useExtOn();
   if (j.state === "done")
     return (
       <div className="cp-dactions">
@@ -135,7 +137,7 @@ function Actions({ j, view, onAskCancel }: { j: Job; view: View; onAskCancel: (j
       </div>
     );
   if (j.state === "failed") {
-    const info = failInfo(j);
+    const info = failInfo(j, ext);
     return (
       <div className="cp-dactions">
         {info.action && view !== "wait_login" && (

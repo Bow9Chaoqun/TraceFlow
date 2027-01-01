@@ -13,6 +13,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { t, tx } from "@/i18n";
 import { errText, reveal } from "@/lib/bridge";
+import { useExtOn } from "@/lib/ext";
 import { useDelayed } from "@/lib/hooks";
 import { notify } from "@/lib/notify";
 import { REVEAL } from "@/lib/os";
@@ -172,12 +173,15 @@ const CallRow = memo(function CallRow({ c, label, info, open, onToggle, instant,
 
 function CallBody({ c, info }: { c: CallRecord; info: AgentInfo | null }) {
   const [raw, setRaw] = useState(false);
+  const ext = useExtOn();
   if (c.st === "err") {
     // 那句话已经在行里了，展开后只补：下一步、AI 给的参数、原文
     const hint = errHint(c);
     const text = errRaw(c);
     const args = argText(c.args, info);
-    const login = loginAct(c);
+    const act = loginAct(c);
+    // 插件连着：用浏览器里的登录，不在 Captae 里登录
+    const login = ext && act?.kind === "login" ? null : act;
     return (
       <div className="cp-call-b">
         {hint && <p className="cp-call-res">{hint}</p>}

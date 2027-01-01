@@ -311,7 +311,7 @@ function native(type, payload = {}, timeout = 30000) {
   const id = ++seq;
   return new Promise((res, rej) => {
     pending.set(id, { res, rej });
-    try { port.postMessage({ id, type, ...payload }); } catch (e) { pending.delete(id); rej(e); return; }
+    try { port.postMessage({ ...payload, id, type }); } catch (e) { pending.delete(id); rej(e); return; }
     setTimeout(() => { if (pending.delete(id)) rej(hostError('TIMEOUT')); }, timeout);
   });
 }
@@ -400,6 +400,7 @@ chrome.alarms.create('ping', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name === 'ping') {
     await connState();
+    answerLogins();
     await processBrowserWork();
     await downloadLedger.reconcile().catch(console.warn);
   }
@@ -518,6 +519,29 @@ async function withLogin(msg, tabId, tab, mediaUrl) {
 }
 /** 失败也带上这次有没有带登录状态：网页上的卡片据此说下一步（比如「面板里的开关关着」） */
 const withState = login => e => { throw Object.assign(e instanceof Error ? e : new Error(String(e)), { login }); };
+
+/* ---------------- 客户端下载前来要登录状态 ----------------
+ * 在 Captae 里直接提交的链接也用浏览器里的登录：Captae 登记「要这个网址的登录状态」，这里每 2 秒去问一次，领到就交
+ * （crates/captae-core/src/browser_login.rs）。规则和上面的 withLogin 一样：只交这个网站的，面板里关了的网站不交 */
+const LOGIN_ID = crypto.randomUUID();
+let loginAsking = false;
+async function answerLogins() {
+  if (loginAsking || conn && conn !== 'ok') return;
+  loginAsking = true;
+  try {
+    // 后台刚被浏览器叫醒：还不知道 Captae 开没开，先问，不等下一分钟的招呼
+    if (!conn && (await connState()).conn !== 'ok') return;
+    // 不叫 id：那是消息编号（native）
+    const me = { from: LOGIN_ID, browser: browserName() };
+    const { asks } = await native('browser-login', me, 10000);
+    await Promise.all((asks || []).map(async a => {
+      const msg = {};
+      await withLogin(msg, undefined, { url: a.page || a.url }, a.url).catch(() => {});
+      await native('browser-login', { ...me, token: a.token, cookies: msg.cookies || [], user_agent: navigator.userAgent }, 10000);
+    }));
+  } catch { /* Captae 关了，或者是不认识这个请求的旧版 */ } finally { loginAsking = false; }
+}
+setInterval(answerLogins, 2000);
 
 /* ---------------- 在浏览器里登录 ----------------
  * Captae 登录窗口里的网页用不了通行密钥和浏览器里存的密码（macOS 只给浏览器开放），工具条上有「在浏览器里登录」：

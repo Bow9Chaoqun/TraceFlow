@@ -192,7 +192,7 @@
   "打开上面的「允许 AI 助手使用 Captae」，再让 AI 试一次": "Activa “Permitir que los asistentes de IA usen Captae” arriba y pide a la IA que lo vuelva a intentar",
   "连上移动硬盘或者换个位置之后，可以让 AI 再试一次": "Conecta el disco externo o elige otra ubicación y pide a la IA que lo vuelva a intentar",
   "同名文件已经在了，普通模式下不会覆盖": "Ya existe un archivo con el mismo nombre y el modo normal no lo sobrescribe",
-  "在 Captae 里登录这个网站以后，让 AI 再试一次": "Inicia sesión en este sitio en Captae y pide a la IA que lo vuelva a intentar",
+  "在浏览器里登录这个网站（要装着插件），或者在 Captae 里登录，再让 AI 试一次": "Inicia sesión en este sitio en el navegador (con la extensión instalada) o en Captae y pide a la IA que lo intente de nuevo",
   "在 Captae 打开的网页里点一下验证，再让 AI 试一次": "Completa la verificación en la página que abre Captae y pide a la IA que lo vuelva a intentar",
   "可以在浏览器里打开这个网页，用 Captae 插件找到视频再下载": "Abre esta página en tu navegador y usa la extensión de Captae para encontrar y descargar el vídeo",
   "过几分钟再让 AI 试": "Espera unos minutos y pide a la IA que lo vuelva a intentar",
