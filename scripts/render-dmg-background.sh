@@ -29,10 +29,19 @@ trap 'rm -rf "$PROFILE"' EXIT
 for scale in 1 2; do
   out="$DMG_DIR/background.png"
   [[ $scale == 2 ]] && out="$DMG_DIR/background@2x.png"
+  shot="$PROFILE/shot-$scale.png"
   # --force-color-profile=srgb：截出来的是 sRGB，不带这台电脑显示器的色彩配置
   "$CHROME" --headless=new --hide-scrollbars --force-color-profile=srgb --no-first-run --no-default-browser-check \
-    --disable-extensions --user-data-dir="$PROFILE" --window-size="$W,$H" --force-device-scale-factor="$scale" \
-    --virtual-time-budget=3000 --screenshot="$out" "file://$page" >/dev/null 2>&1
+    --disable-extensions --user-data-dir="$PROFILE/$scale" --window-size="$W,$H" --force-device-scale-factor="$scale" \
+    --virtual-time-budget=3000 --screenshot="$shot" "file://$page" >/dev/null 2>&1 &
+  pid=$!
+  # Chrome 159 起截完图退出时会卡住、回错误码（Teardown watchdog expired）：图写好了就结束它，不看退出码。下面会核对大小
+  for _ in $(seq 120); do [[ -s "$shot" ]] && break; kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  sleep 1
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  [[ -s "$shot" ]] || { echo "没有截出图：$out" >&2; exit 1; }
+  mv "$shot" "$out"
   # Chrome 写出来的文件带隔离属性（com.apple.quarantine），去掉，免得跟着进 dmg
   xattr -d com.apple.quarantine "$out" 2>/dev/null || true
   got="$(sips -g pixelWidth -g pixelHeight "$out" | awk '/pixel(Width|Height)/ { printf "%s ", $2 }')"

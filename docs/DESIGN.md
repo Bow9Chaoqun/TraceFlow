@@ -867,9 +867,10 @@ python3 scripts/gen-licenses.py  依赖变了以后重新生成 licenses/rust-cr
 
 **安装包窗口**（在访达里打开 dmg 看到的那一页）：不用 Tauri 自带的 dmg 脚本（它靠 AppleScript 让访达排版，要有人看着屏幕、不能锁屏，排出来也只是默认的白窗口），
 用 dmgbuild（MIT，Python 3.11 以上；版本和校验值写死在 `src-tauri/dmg/requirements.txt`）直接写 `.DS_Store`，没人看着也能打，每次一样。
-- 版式：标题「Drag Captae to Applications」和一句副标题在上面（安装包窗口只能有一种语言，用英文）；一条五格的开放电影剧照「胶片」横穿窗口，从一块轻玻璃（和界面里浮在内容上的玻璃同一套变量）后面经过，
-  玻璃外面清楚、里面糊开；Captae 和「Applications」两个图标、中间的箭头在玻璃上。背景页源码 `apps/desktop/src/dmg-background/`（React，和界面同一套 theme.css、Hugeicons），
-  `scripts/render-dmg-background.sh` 用无界面 Chrome 按 1 倍、2 倍各截一张，dmgbuild 合成带高清版的 TIFF。窗口大小、图标位置、玻璃的位置都在 `src-tauri/dmg/layout.json`，背景页和 `settings.py` 读同一份。
+- 版式：标题「Drag TraceFlow to Applications」和一句副标题在上面（安装包窗口只能有一种语言，用英文）；下面是浅紫底上一块深一点的圆角底板，两个图标和中间的箭头在底板上。
+  颜色取自应用图标的紫（`scripts/gen-icons.py`）；访达用深色字写图标名字，所以底色要浅。
+  背景页源码 `apps/desktop/src/dmg-background/`（React，和界面同一套 theme.css、Hugeicons），`scripts/render-dmg-background.sh` 用无界面 Chrome 按 1 倍、2 倍各截一张，
+  dmgbuild 合成带高清版的 TIFF。窗口大小、图标位置、底板的位置都在 `src-tauri/dmg/layout.json`，背景页和 `settings.py` 读同一份。
 - `.DS_Store` 里的窗口大小是**连标题栏一起算**的（macOS 26 的访达实测：写 660×400，内容区只有 660×368，背景图下面被切掉 32 点），
   所以写进去的高度是内容区加 `titleBar`（32），背景图也多画这一截底色（标题栏矮的旧系统上露出来的是同色）。
 - 窗口有背景图时，访达在深色模式下也按浅色画图标的名字（深色字），所以背景只做浅色这一版。指向「应用程序」文件夹的快捷方式叫 Applications，和标题一致。

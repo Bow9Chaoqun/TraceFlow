@@ -243,7 +243,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
 - 钥匙串里有「Developer ID Application」证书时，`build-release.sh` 自动用 `scripts/sign-macos.sh` 整个重签（签完在 hardened runtime 下把附带程序都跑一遍）、交给 Apple 公证、钉上结果。
   公证凭据是 `~/.appstoreconnect/private_keys/AuthKey_*.p8` 加 `keys/notary.env` 里的 Issuer ID（`keys/` 不进仓库）。没有证书就照旧只做本地签名，下载的人第一次打开会被系统拦。做法见 DESIGN 第 12 节。
 - 安装包窗口（11-24 用户提的）：不再用 Tauri 的 dmg 脚本（AppleScript 排版、要人看着屏幕，0.2.0 第一次打的是默认白窗口），改用 dmgbuild 直接写 `.DS_Store`；
-  窗口是轻玻璃加一条开放电影剧照的「胶片」，做法见 DESIGN 第 12 节，`check-bundle.sh` 第 8 项核对。
+  窗口是浅紫底加一块圆角底板（2027-01-01 换成新图标的紫色，原来是开放电影剧照的「胶片」），做法见 DESIGN 第 12 节，`check-bundle.sh` 第 8 项核对。
 - 版本号在四处，一起改：`Cargo.toml`（`[workspace.package]`，三个 crate 跟着走，命令行和 MCP 报的版本也是它）、`apps/desktop/src-tauri/tauri.conf.json`（安装包和 Info.plist 的版本）、
   `apps/desktop/package.json`（`package-lock.json` 跟着 npm 更新）、`extension/manifest.json`。
 
