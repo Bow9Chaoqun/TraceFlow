@@ -565,6 +565,10 @@ pub fn browser_failure_hint(text: &str, browser: &str) -> Option<String> {
         // Linux：GNOME Keyring / KWallet 里取不到解密用的密钥
         Some(crate::tr!("读不了 {browser} 里的登录状态：系统的密钥环（GNOME Keyring / KWallet）里取不到解密用的密钥。确认密钥环已经解锁，或者在 Captae 里登录这个网站", browser = name))
     } else if l.contains("could not find") && l.contains("cookies database") {
+        if cfg!(target_os = "macos") {
+            // 浏览器装着也会这样：macOS 不让别的应用看它的数据文件夹时，yt-dlp 看到的是空的
+            return Some(crate::tr!("读不到 {browser} 里的登录状态：{browser} 没装，或者 macOS 没让 Captae 读它的数据", browser = name));
+        }
         Some(crate::tr!("没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）", browser = name))
     } else {
         None

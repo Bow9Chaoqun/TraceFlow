@@ -876,7 +876,13 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             let r = tokio::select! {
-                r = core.pipeline(id, pick) => Some(r),
+                r = async {
+                    match core.pipeline(id, pick).await {
+                        #[cfg(feature = "desktop")]
+                        Err(e) => core.browser_fallback(id, e).await,
+                        r => r,
+                    }
+                } => Some(r),
                 _ = cancel.cancelled() => None,
             };
             let Some(r) = r else { return };
@@ -980,6 +986,63 @@ impl Core {
         Ok(out)
     }
 
+    /// 让浏览器插件下这条作品，下好的文件放进素材库，任务记成下完了。
+    #[cfg(feature = "desktop")]
+    async fn finish_with_browser(&self, h: &JobHandle, source: &str) -> Result<()> {
+        let paths = self.download_with_browser(source).await?;
+        let title = h.snapshot().title;
+        let mut first = None;
+        for path in paths {
+            let receipt = self.sync_browser_download(&path, source, &title).await?;
+            let id = receipt["id"].as_i64().ok_or_else(|| anyhow!("Downloaded file is missing"))?;
+            if first.is_none() {
+                first = Some((path, id));
+            }
+        }
+        let (path, asset_id) = first.ok_or_else(|| anyhow!("Browser returned no files"))?;
+        let media = crate::ffmpeg::probe(&self.toolbox(), &path).await?;
+        h.update(|j| {
+            j.path = Some(path.clone());
+            j.asset_id = Some(asset_id);
+        });
+        self.finish_done(h, &path, asset_id, Some(&media));
+        Ok(())
+    }
+
+    /// 下载引擎读不到这条作品（多半是要登录）：插件连着的话，交给浏览器里登录着的网页去下，和在网页上点「下载」是同一条路。
+    /// 只管还在读取信息那一步的失败；被限流的不换条路再去问。插件也没下成时，报的还是原来的原因。
+    #[cfg(feature = "desktop")]
+    async fn browser_fallback(&self, id: JobId, e: anyhow::Error) -> Result<()> {
+        use crate::errors::ErrorCode::*;
+        let h = self.handle(id);
+        let job = h.snapshot();
+        let f = crate::errors::from_anyhow(&e, &job.url);
+        let r = &job.req;
+        // 浏览器只会原样下整个视频，存到它自己的下载文件夹：要转格式、截一段、存到别处的不转
+        let plain = !r.audio_only && !r.record_live && r.preset.is_none() && r.output_dir.is_none() && r.section.is_none() && r.raw_args.is_none() && r.playlist_item.is_none()
+            && r.format.as_deref().is_none_or(|f| f == "MP4" || f == "保持原格式");
+        let source = [Some(job.url.as_str()), r.page_url.as_deref()].into_iter().flatten().find_map(crate::web::browser_work_url);
+        let Some(source) = source.filter(|_| {
+            plain && job.phase == Phase::Probe && matches!(f.code, NeedLogin | NeedVerify | Unavailable | NoMedia | Unsupported | Unknown) && self.extension_status().connected && !crate::tools::quitting()
+        }) else {
+            return Err(e);
+        };
+        h.update(|j| {
+            j.phase = Phase::Dl;
+            j.speed = 0.0;
+            j.warn(tr!("{reason}。改由浏览器插件下载", reason = f.message));
+        });
+        if let Err(b) = self.finish_with_browser(&h, &source).await {
+            let why = crate::errors::from_anyhow(&b, &source).message;
+            h.update(|j| {
+                j.phase = Phase::Probe;
+                j.warn(tr!("浏览器插件也没下成：{reason}", reason = why));
+            });
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// 一个任务从读取信息到入库的完整流程。
     async fn pipeline(&self, id: JobId, pick: Arc<Notify>) -> Result<()> {
         let h = self.handle(id);
@@ -1014,17 +1077,7 @@ impl Core {
         }
         if let Some(source) = browser_source.filter(|_|self.extension_status().connected && !job.req.audio_only && job.req.preset.is_none() && job.req.format.as_deref().is_none_or(|f| f == "MP4" || f == "保持原格式")) {
             h.update(|j| { j.phase = Phase::Dl; j.speed = 0.0; });
-            let paths = self.download_with_browser(source.as_str()).await?;
-            let mut first = None;
-            for path in paths {
-                let receipt = self.sync_browser_download(&path,source.as_str(),&job.title).await?;
-                let id = receipt["id"].as_i64().ok_or_else(||anyhow!("Downloaded file is missing"))?;
-                if first.is_none() { first = Some((path,id)); }
-            }
-            let (path,asset_id) = first.ok_or_else(||anyhow!("Browser returned no files"))?;
-            let media = crate::ffmpeg::probe(&ctx.tools,&path).await?;
-            h.update(|j| { j.path = Some(path.clone()); j.asset_id = Some(asset_id); });
-            self.finish_done(&h,&path,asset_id,Some(&media));
+            self.finish_with_browser(&h, source.as_str()).await?;
             return Ok(());
         }
         }

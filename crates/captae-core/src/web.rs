@@ -43,6 +43,39 @@ pub fn tiktok_work_url(raw: &str) -> Option<url::Url> {
     url.set_query(None);url.set_fragment(None);Some(url)
 }
 
+/// 浏览器插件能下的一条作品（Instagram、Facebook、X、抖音、快手、小红书）的地址；主页、搜索页、CDN 地址不是。
+/// 和插件里认作品编号的规则一致（extension/tracecut/shared/parser.js 的 extractTargetId）。TikTok 走自己那条路（上面）
+pub fn browser_work_url(raw: &str) -> Option<String> {
+    let mut url = url::Url::parse(raw).ok()?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return None;
+    }
+    let host = url.host_str()?.to_string();
+    let on = |site: &str| host == site || ["www", "m", "mobile", "web"].iter().any(|s| host == format!("{s}.{site}"));
+    let parts: Vec<&str> = url.path().split('/').filter(|s| !s.is_empty()).collect();
+    let digits = |s: &str, min: usize| s.len() >= min && s.bytes().all(|c| c.is_ascii_digit());
+    let code = |s: &str| s.len() >= 5 && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+    // 「/reel/<编号>」「/<用户>/status/<编号>」：这几个词后面紧跟着编号
+    let after = |words: &[&str], ok: &dyn Fn(&str) -> bool| parts.windows(2).any(|p| words.contains(&p[0]) && ok(p[1]));
+    let found = if on("instagram.com") {
+        after(&["reel", "reels", "p", "tv"], &|s| s != "audio" && code(s))
+    } else if on("facebook.com") {
+        after(&["reel", "videos"], &|s| digits(s, 6)) || parts.first() == Some(&"watch") && url.query_pairs().any(|(k, v)| k == "v" && digits(&v, 6))
+    } else if on("x.com") || on("twitter.com") {
+        after(&["status"], &|s| digits(s, 10))
+    } else if on("douyin.com") {
+        after(&["video", "note"], &|s| digits(s, 15))
+    } else if on("kuaishou.com") {
+        after(&["short-video"], &|s| code(s))
+    } else if on("xiaohongshu.com") {
+        after(&["explore", "item"], &|s| s.len() == 24 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+    } else {
+        false
+    };
+    url.set_fragment(None);
+    found.then(|| url.to_string())
+}
+
 #[derive(Clone)]
 struct BrowserWork {
     root: PathBuf,
@@ -54,6 +87,8 @@ fn browser_work() -> &'static Mutex<HashMap<String, BrowserWork>> {
     static WORK: OnceLock<Mutex<HashMap<String, BrowserWork>>> = OnceLock::new();
     WORK.get_or_init(Default::default)
 }
+/// 插件每 3 秒来问一次有没有要下的；后台被浏览器停掉时，最晚一分钟后的定时器会叫醒它
+const NO_ONE_TOOK_IT: std::time::Duration = std::time::Duration::from_secs(90);
 struct WorkGuard(String);
 impl Drop for WorkGuard { fn drop(&mut self) { browser_work().lock().unwrap().remove(&self.0); } }
 
@@ -83,12 +118,23 @@ impl Core {
         browser_work().lock().unwrap().insert(token.clone(),BrowserWork {root:self.paths.data.clone(),url:url.into(),claimed:false,result:None});
         let guard = WorkGuard(token);
         let start = std::time::Instant::now();
+        // 插件一次只接一件：别的正在下就排着；没有别的在下、还是没人来接，插件多半停了，不干等十分钟
+        let mut idle = start;
         loop {
             let result = browser_work().lock().unwrap().get(&guard.0).and_then(|w|w.result.clone());
             if let Some(result) = result {
                 let paths = result.map_err(anyhow::Error::new)?;
                 if paths.is_empty() { bail!("Browser returned no downloaded files"); }
                 return Ok(paths);
+            }
+            {
+                let work = browser_work().lock().unwrap();
+                if work.values().any(|w| w.root == self.paths.data && w.claimed) {
+                    idle = std::time::Instant::now();
+                }
+            }
+            if idle.elapsed() > NO_ONE_TOOK_IT {
+                return Err(browser_failure("network", "The browser extension did not take the download.").into());
             }
             if start.elapsed() > std::time::Duration::from_secs(600) {
                 return Err(browser_failure("network", "Browser download timed out. Check that TraceFlow is enabled in Chrome or Edge.").into());
@@ -831,6 +877,69 @@ mod tests {
         }
         for url in ["https://v16-webapp-prime.tiktok.com/video/tos/123", "https://www.tiktok.com/@a", "https://www.tiktok.com/explore", "https://www.tiktok.com.evil.example/@a/video/123"] {assert!(tiktok_work_url(url).is_none());}
     }
+    #[test]
+    fn browser_work_urls_are_single_works_only() {
+        for url in [
+            "https://www.instagram.com/reel/DhPgjUtOQZH/", "https://www.instagram.com/amy/p/DhPgjUtOQZH/", "https://www.facebook.com/reel/30805465425707607", "https://m.facebook.com/watch/?v=1214970474388016&_rdr",
+            "https://www.facebook.com/100062868434114/videos/30805465425707607/", "https://x.com/a/status/2110240018510078348/video/1?s=46", "https://www.douyin.com/video/7725536418969157632",
+            "https://www.kuaishou.com/short-video/3xabcdefghij", "https://www.xiaohongshu.com/explore/6b369e710000000000000000?xsec_token=T",
+        ] {
+            assert_eq!(browser_work_url(url).as_deref(), Some(url));
+        }
+        for url in [
+            "https://www.instagram.com/amy/", "https://www.instagram.com/reels/audio/123456789/", "https://www.facebook.com/nasa", "https://www.facebook.com/watch/", "https://x.com/home", "https://x.com/i/premium_sign_up",
+            "https://scontent.cdninstagram.com/reel/DhPgjUtOQZH/a.mp4", "https://www.instagram.com.evil.example/reel/DhPgjUtOQZH/", "http://www.instagram.com/reel/DhPgjUtOQZH/", "https://www.youtube.com/watch?v=123456789",
+        ] {
+            assert!(browser_work_url(url).is_none(), "{url}");
+        }
+    }
+
+    /// 下载引擎说要登录：插件连着就由它下，没连着、要转格式的照旧报要登录；插件也没下成时报的还是要登录
+    #[tokio::test]
+    async fn login_walled_work_is_handed_to_the_browser() {
+        use crate::errors::ErrorCode;
+        use crate::tools::testkit;
+        let d = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options {paths:Paths::portable(d.path()),sidecar_dir:None,restore:false}).await.unwrap();
+        let bin = d.path().join("bin"); std::fs::create_dir_all(&bin).unwrap();
+        let probe = r#"{"streams":[{"codec_type":"video","codec_name":"h264","width":576,"height":1024}],"format":{"duration":"6.0","size":"24"}}"#;
+        testkit::fake(&bin,"ffprobe",&format!("echo '{probe}'"),&format!("Write-Output '{probe}'"));
+        let ff = testkit::fake(&bin,"ffmpeg","exit 1","exit 1");
+        let wall = "ERROR: [Instagram] DhPgjUtOQZH: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies-from-browser";
+        let yt = testkit::fake(&bin,"yt-dlp",&format!("echo '{wall}' >&2; exit 1"),&format!("[Console]::Error.WriteLine('{wall}'); exit 1"));
+        core.patch_settings(&serde_json::json!({"ffmpegPath":ff,"ytdlpPath":yt,"autoUpdate":false})).unwrap();
+        let url = "https://www.instagram.com/reel/DhPgjUtOQZH/";
+        let add = |r: crate::AddRequest| core.add(crate::AddRequest {url:url.into(),..r}).unwrap().id;
+        let wait = |id| { let core = core.clone(); async move { tokio::time::timeout(std::time::Duration::from_secs(30),core.wait(id)).await.unwrap().unwrap() } };
+
+        let alone = wait(add(Default::default())).await;
+        assert_eq!(alone.fail.unwrap().code,ErrorCode::NeedLogin);
+
+        core.note_extension(Some("0.9.3".into()),Some("edge".into()),vec![]);
+        let sound = wait(add(crate::AddRequest {audio_only:true,..Default::default()})).await;
+        assert_eq!(sound.fail.unwrap().code,ErrorCode::NeedLogin);
+
+        let claim = || { let core = core.clone(); async move { tokio::time::timeout(std::time::Duration::from_secs(20),async {
+            loop { let r = core.poll_browser_work(&serde_json::json!({})); if r["token"].is_string() {break r;} tokio::time::sleep(std::time::Duration::from_millis(20)).await; }
+        }).await.unwrap() } };
+        let id = add(Default::default());
+        let request = claim().await;
+        assert_eq!(request["url"],url);
+        let path = d.path().join("ig.mp4"); std::fs::write(&path,b"browser completed fixture").unwrap();
+        core.poll_browser_work(&serde_json::json!({"done":request["token"],"paths":[path]}));
+        let done = wait(id).await;
+        assert_eq!(done.state,crate::JobState::Done);
+        assert!(done.fail.is_none() && done.asset_id.is_some());
+
+        let id = add(Default::default());
+        let request = claim().await;
+        core.poll_browser_work(&serde_json::json!({"done":request["token"],"error":"fixture: closed","failureCode":"unknown"}));
+        let failed = wait(id).await;
+        assert_eq!(failed.state,crate::JobState::Failed);
+        assert_eq!(failed.fail.unwrap().code,ErrorCode::NeedLogin);
+        assert!(failed.log.iter().any(|l|format!("{l:?}").contains("fixture: closed")));
+    }
+
     #[test]
     fn browser_failures_keep_machine_readable_recovery_decisions() {
         use crate::errors::ErrorCode;
