@@ -1,0 +1,29 @@
+{
+  "version": "0.9.5",
+  "notes": {
+    "zh-CN": [
+      "下载要登录的视频时，直接用浏览器里已经登录的账号（要装着插件），不用再在 Captae 里登录"
+    ],
+    "zh-TW": [
+      "下載需要登入的影片時，直接用瀏覽器裡已經登入的帳號（要裝著擴充功能），不用再在 Captae 裡登入"
+    ],
+    "en": [
+      "Videos that need sign-in now download with the account you’re already signed in to in your browser (extension required), with no separate sign-in in Captae"
+    ],
+    "ja": [
+      "サインインが必要な動画を、ブラウザでサインイン済みのアカウントでダウンロード（拡張機能が必要）。Captae での再サインインは不要に"
+    ],
+    "ko": [
+      "로그인이 필요한 동영상을 브라우저에 이미 로그인된 계정으로 다운로드(확장 프로그램 필요). Captae에서 따로 로그인할 필요 없음"
+    ],
+    "de": [
+      "Videos, die eine Anmeldung erfordern, werden mit dem im Browser bereits angemeldeten Konto geladen (Erweiterung nötig); eine eigene Anmeldung in Captae entfällt"
+    ],
+    "es": [
+      "Los vídeos que exigen iniciar sesión se descargan con la cuenta que ya tienes abierta en el navegador (requiere la extensión), sin volver a iniciarla en Captae"
+    ],
+    "fr": [
+      "Les vidéos qui exigent une connexion se téléchargent avec le compte déjà connecté dans votre navigateur (extension requise), sans se reconnecter dans Captae"
+    ]
+  }
+}
