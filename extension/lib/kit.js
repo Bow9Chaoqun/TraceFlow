@@ -77,9 +77,9 @@ export function icon(name, size = 16, stroke = 1.75) {
   return tpl.content.firstElementChild;
 }
 
-/** Captae 的标：黑色圆角方块 + 白色取景框和圆点（和应用图标、桌面端侧栏是同一个） */
+/** 标：追光小星，紫底上一颗拖着光尾的星星（和应用图标 scripts/gen-icons.py、桌面端的 CaptaeLogo 是同一个图形） */
 export function logo(size = 20) {
-  tpl.innerHTML = `<svg xmlns="${SVG_NS}" class="cx-logo" viewBox="0 0 1024 1024" width="${size}" height="${size}" aria-hidden="true" focusable="false"><rect x="72" y="72" width="880" height="880" rx="202" fill="#101F2B"/><g fill="none" stroke="#54E0C4" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"><path d="M300 384v-68a36 36 0 0 1 36-36h66M622 280h66a36 36 0 0 1 36 36v68M300 652v56a36 36 0 0 0 36 36h352a36 36 0 0 0 36-36v-56M512 396v232m-104-99 104 104 104-104"/></g></svg>`;
+  tpl.innerHTML = `<svg xmlns="${SVG_NS}" class="cx-logo" viewBox="34 34 956 956" width="${size}" height="${size}" aria-hidden="true" focusable="false"><path d="M338.08 100H685.92C853.32 100 924 170.68 924 338.08V685.92C924 853.32 853.32 924 685.92 924H338.08C170.68 924 100 853.32 100 685.92V338.08C100 170.68 170.68 100 338.08 100Z" fill="#5b3fe0"/><g stroke-linecap="round" stroke-linejoin="round"><path d="M480 480 770 190" stroke="#c48be6" stroke-width="150"/><path d="M590 590 846 334" stroke="#a878ea" stroke-width="120"/><polygon points="409.9,352.9 519.2,446.3 662.7,455.1 607.7,587.9 643.7,727.1 500.4,715.8 379.1,793.1 345.6,653.2 234.6,561.8 357.2,486.7" fill="#ffcb45" stroke="#ffcb45" stroke-width="104"/></g><g transform="rotate(-10 466 578)" fill="#3b2159"><ellipse cx="384" cy="566" rx="33" ry="44"/><ellipse cx="548" cy="566" rx="33" ry="44"/><path d="M428 620q38 45 76 0" fill="none" stroke="#3b2159" stroke-width="20" stroke-linecap="round"/></g></svg>`;
   return tpl.content.firstElementChild;
 }
 

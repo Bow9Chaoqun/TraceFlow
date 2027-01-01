@@ -21,16 +21,19 @@ export function Icon({ icon, size = 16, stroke = 1.75, className }: { icon: Huge
   return <HugeiconsIcon icon={icon as never} size={size} strokeWidth={stroke} className={className} />;
 }
 
-/** 取景框四角 + 中间一个圆：和应用图标、插件里的标是同一个 */
-const MARK = "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3";
-
-/** Captae 的 logo：黑色圆角方块 + 白色取景框和圆点 */
+/** 追光小星：和应用图标（scripts/gen-icons.py）、插件里的标（extension/lib/kit.js）是同一个图形，这里是小尺寸用的平涂版 */
 export function CaptaeLogo({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden style={{flex:"none",display:"block"}}>
-      <rect x="72" y="72" width="880" height="880" rx="202" fill="#101F2B" />
-      <g fill="none" stroke="#54E0C4" strokeWidth="60" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M300 384v-68a36 36 0 0 1 36-36h66M622 280h66a36 36 0 0 1 36 36v68M300 652v56a36 36 0 0 0 36 36h352a36 36 0 0 0 36-36v-56M512 396v232m-104-99 104 104 104-104" />
+    <svg width={size} height={size} viewBox="34 34 956 956" aria-hidden style={{flex:"none",display:"block"}}>
+      <path d="M338.08 100H685.92C853.32 100 924 170.68 924 338.08V685.92C924 853.32 853.32 924 685.92 924H338.08C170.68 924 100 853.32 100 685.92V338.08C100 170.68 170.68 100 338.08 100Z" fill="#5b3fe0" />
+      <g strokeLinecap="round" strokeLinejoin="round">
+        <path d="M480 480 770 190" stroke="#c48be6" strokeWidth="150" />
+        <path d="M590 590 846 334" stroke="#a878ea" strokeWidth="120" />
+        <polygon points="409.9,352.9 519.2,446.3 662.7,455.1 607.7,587.9 643.7,727.1 500.4,715.8 379.1,793.1 345.6,653.2 234.6,561.8 357.2,486.7" fill="#ffcb45" stroke="#ffcb45" strokeWidth="104" />
+      </g>
+      <g transform="rotate(-10 466 578)" fill="#3b2159">
+        <ellipse cx="384" cy="566" rx="33" ry="44" /><ellipse cx="548" cy="566" rx="33" ry="44" />
+        <path d="M428 620q38 45 76 0" fill="none" stroke="#3b2159" strokeWidth="20" strokeLinecap="round" />
       </g>
     </svg>
   );
