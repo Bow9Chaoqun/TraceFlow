@@ -1,0 +1,29 @@
+{
+  "version": "0.9.6",
+  "notes": {
+    "zh-CN": [
+      "换了新图标「追光小星」，大小和 macOS 系统图标一致；安装窗口换成同一套紫色"
+    ],
+    "zh-TW": [
+      "換了新圖示「追光小星」，大小和 macOS 系統圖示一致；安裝視窗換成同一套紫色"
+    ],
+    "en": [
+      "A new icon, a falling star with a trail of light, sized like the system’s own icons on macOS; the installer window matches its purple"
+    ],
+    "ja": [
+      "光の尾を引く流れ星の新しいアイコンに変更し、macOS のシステムアイコンと同じ大きさに。インストール画面も同じ紫に統一"
+    ],
+    "ko": [
+      "빛 꼬리를 단 별똥별 모양의 새 아이콘. macOS 시스템 아이콘과 같은 크기이며 설치 창도 같은 보라색으로 맞춤"
+    ],
+    "de": [
+      "Neues Symbol: eine fallende Sternschnuppe mit Lichtschweif, unter macOS so groß wie die Systemsymbole; das Installationsfenster hat dasselbe Violett"
+    ],
+    "es": [
+      "Nuevo icono, una estrella fugaz con estela de luz, del mismo tamaño que los del sistema en macOS; la ventana de instalación usa el mismo morado"
+    ],
+    "fr": [
+      "Nouvelle icône, une étoile filante avec sa traînée de lumière, à la taille des icônes système de macOS ; la fenêtre d’installation reprend le même violet"
+    ]
+  }
+}
