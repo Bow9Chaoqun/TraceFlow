@@ -164,7 +164,7 @@ async function lookupViaBackgroundTab(url, profileWork) {
           try {
             await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              files: ['tracecut/shared/parser.js', 'tracecut/content/content.js']
+              files: ['tracecut/shared/parser.js', 'tracecut/shared/ask.js', 'tracecut/content/content.js']
             });
           } catch {
             // Ignore injection errors on restricted pages
@@ -350,14 +350,14 @@ async function findPageGallery(url, tabId) {
   return null;
 }
 
-async function downloadLocalWork(rawUrl, tabId, published, skip = []) {
+async function downloadLocalWork(rawUrl, tabId, published, skip = [], onStart = undefined) {
   const downloads = [];
   let url = normalizeUrl(rawUrl);
   if (!FBIGParser.usesLocalMedia(FBIGParser.detectPlatform(url))) {
     return { ok: false, label: '请输入抖音、快手或小红书作品链接' };
   }
   try {
-    const work = await PlatformMedia.download(url, tabId, published, skip, downloads);
+    const work = await PlatformMedia.download(url, tabId, published, skip, downloads, onStart);
     return { ok: true, downloads, title: work.title };
   } catch (error) {
     const label = error.message || '无法读取平台媒体';
@@ -601,9 +601,30 @@ function downloadPageBlob(tabId, blobUrl, filename) {
   });
 }
 
+// Which files a page's request led to, kept outside this worker: the browser may stop it while they come in,
+// and the page then asks again (shared/ask.js).
+const noteRequest = async (id, files) => { if (id) await chrome.storage.session.set({['request:' + id]: files}); };
+async function requestFiles(message) {
+  const key = 'request:' + message.requestId;
+  const noted = message.requestId ? (await chrome.storage.session.get(key))[key] : null;
+  if (noted && !noted.url) return noted;
+  const url = noted?.url || message.url;
+  if (!url) return null;
+  const items = await chrome.downloads.search({url, orderBy:['-startTime'], limit:5});
+  const item = items.find(item => item.byExtensionId === chrome.runtime.id && Date.parse(item.startTime) >= message.since - 2000);
+  if (!item) return null;
+  // Stopped before the file had its name: that download waits for an answer nobody will give.
+  if (item.state === 'in_progress' && !item.filename) {
+    await chrome.downloads.cancel(item.id).catch(() => {});
+    return null;
+  }
+  return {downloadId:item.id};
+}
+
 // A request ID belongs to one button click in the initiating tab.
 async function trackPageDownload(result, message, tabId) {
   const ids = [...(result?.downloads || []).map(file => file.id), result?.downloadId].filter(Number.isInteger);
+  if (result?.ok && ids.length) await noteRequest(message.requestId || message.progressId, {downloads:result.downloads, downloadId:result.downloadId, title:result.title}).catch(console.warn);
   const noted = Promise.all(ids.map(id => downloadLedger.remember(id,{...(message.page || message.url ? {url:message.page || message.url} : {}),...(message.of > 1 ? {part:message.part,of:message.of} : {}),...(result?.ok === false ? {partial:true} : {}),...((result?.title || message.title) ? {title:result?.title || message.title} : {})}))).catch(console.warn);
   // An earlier receipt may still be waiting for the app; the progress does not wait with it.
   await Promise.race([noted, delay(500)]);
@@ -663,12 +684,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .then(downloadId => replyDownload({ok:true, downloadId}), () => sendResponse({ok:false}));
     return true;
   }
+  if (message?.type === 'FOLLOW_DOWNLOAD') {
+    requestFiles(message).then(files => !files ? sendResponse({nothing:true}) : files.started ? sendResponse({unknown:true}) : replyDownload({ok:true, ...files}), () => sendResponse({nothing:true}));
+    return true;
+  }
   if (message?.type === 'DOWNLOAD_TIKTOK_WORK') {
-    downloadTikTokWork(message.url, _sender.tab?.id ?? message.sourceTabId, message.videoUrl).then(replyDownload,error => sendResponse({ok:false,error:error.message,errorCode:error.code}));
+    downloadTikTokWork(message.url, _sender.tab?.id ?? message.sourceTabId, message.videoUrl, {onDownload:downloadId => noteRequest(message.requestId, {downloadId})}).then(replyDownload,error => sendResponse({ok:false,error:error.message,errorCode:error.code}));
     return true;
   }
   if (message?.type === 'DOWNLOAD_LOCAL_WORK') {
-    downloadLocalWork(message.url, _sender.tab?.id, message.published, Array.isArray(message.skip) ? message.skip : []).then(replyDownload);
+    downloadLocalWork(message.url, _sender.tab?.id, message.published, Array.isArray(message.skip) ? message.skip : [], () => noteRequest(message.requestId, {started:true})).then(replyDownload);
     return true;
   }
 
@@ -771,11 +796,11 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
   const url = platform ? await resolveShareLink(shared, platform) : shared;
   if (!platform || !(FBIGParser.extractTargetId(url) || FBIGParser.isVideoOrPostUrl(url))) throw new Error('需要单条公开作品链接');
   let result;
-  if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId);
+  if (FBIGParser.usesLocalMedia(platform)) result = await downloadLocalWork(url, tabId, undefined, [], () => noteRequest(options.requestId, {started:true}));
   else if (platform === 'tiktok' && !new URL(url).pathname.includes('/photo/')) {
     // This one answers when the file is there, so its progress is told while it comes in.
     const told = options.progressId ? {...options,onDownload:async id => { tellProgress(id,tabId,options.progressId); await options.onDownload?.(id); }} : options;
-    result = await downloadTikTokWork(url, tabId, null, told);
+    result = await downloadTikTokWork(url, tabId, null, {...told, onDownload:async id => { await noteRequest(options.requestId, {downloadId:id}); await told.onDownload?.(id); }});
   }
   else {
     const page = tabId == null ? null : await chrome.tabs.sendMessage(tabId, {type:'GET_PROFILE_WORK',url}).catch(() => null);
@@ -788,6 +813,8 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
     const files = [];
     // All of them before the first is handed over: a gallery is not left half downloaded for an address.
     if (!media.every(isTraceCutMediaUrl)) throw new Error('平台媒体地址不受支持');
+    // One file can be found again by its address; of several nobody can say how far they got.
+    await noteRequest(options.requestId, media.length > 1 ? {started:true} : {url:media[0]});
     for (const [index, raw] of media.entries()) {
       const ext = images ? FBIGParser.imageUrlExtension(raw) || 'jpg' : 'mp4';
       const stem = FBIGParser.safeFileStem(work.title,80) || FBIGParser.extractTargetId(url) || '作品';
@@ -799,7 +826,7 @@ export async function downloadTraceCutWork(rawUrl, tabId, options = {}) {
   if (!result?.ok) throw Object.assign(new Error(result?.label || result?.error || '下载失败'),{errorCode:result?.errorCode});
   const ids = [...(result.downloads || []).map(file => file.id), result.downloadId].filter(Number.isInteger);
   await Promise.all(ids.map((id,part) => downloadLedger.remember(id,{url,title:result.title || '',...(ids.length > 1 ? {part,of:ids.length} : {})})));
-  const complete = await trackPageDownload(result, {url,progressId:options.progressId || crypto.randomUUID()}, tabId);
+  const complete = await trackPageDownload(result, {url,requestId:options.requestId,progressId:options.progressId || crypto.randomUUID()}, tabId);
   if (!complete?.ok) throw new Error(complete?.error || complete?.label || '下载失败');
   return complete;
 }

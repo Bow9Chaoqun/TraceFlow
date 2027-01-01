@@ -93,6 +93,7 @@
       ],
       "js": [
         "tracecut/shared/parser.js",
+        "tracecut/shared/ask.js",
         "tracecut/content/content.js"
       ],
       "run_at": "document_idle"

@@ -873,7 +873,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       }
       case 'browser-download': return standalone.item(m.itemId,tabId);
       case 'standalone-download': return standalone.link(m.url,tabId);
-      case 'tracecut-download': return downloadTraceCutWork(m.url, tabId, m.progressId ? { progressId: String(m.progressId) } : {})
+      case 'tracecut-download': return downloadTraceCutWork(m.url, tabId, { ...(m.progressId ? { progressId: String(m.progressId) } : {}), ...(m.requestId ? { requestId: String(m.requestId) } : {}) })
         .catch(e => { throw Object.assign(e, { code: e.code || e.errorCode }); });
       case 'tracecut-open': {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

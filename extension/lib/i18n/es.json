@@ -422,6 +422,7 @@
   "下载图文": "Bajar imágenes",
   "下载原片": "Descargar",
   "下载较慢，请看浏览器下载列表": "La descarga va lenta. Consulta las descargas del navegador.",
+  "扩展后台中断了，请先看浏览器下载列表，没有这个文件再重试": "La extensión se interrumpió. Mira primero la lista de descargas del navegador y vuelve a intentarlo si el archivo no está",
   "平台限制读取，稍后再试": "Acceso limitado. Reinténtalo luego.",
   "平台限制了读取，请稍后再试": "La plataforma ha limitado el acceso. Inténtalo más tarde.",
   "页面加载超时": "Se agotó el tiempo de carga de la página",

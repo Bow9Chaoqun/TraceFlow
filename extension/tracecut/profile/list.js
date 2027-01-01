@@ -279,7 +279,7 @@ function checkLimit(result) {
 async function download(row) {
   const {item} = row;
   if (FBIGParser.usesLocalMedia(platform)) {
-    const result = await chrome.runtime.sendMessage({type:'DOWNLOAD_LOCAL_WORK',url:item.url,skip:[...row.sent]});
+    const result = await traceflowDownloads.ask({type:'DOWNLOAD_LOCAL_WORK',url:item.url,skip:[...row.sent]});
     if (result?.ok && !Array.isArray(result.downloads)) throw new Error(tr('请在扩展管理页重新加载溯光后再查看下载状态'));
     for (const file of result?.downloads || []) await trackDownload(row,file.index,file.id);
     checkLimit(result);
@@ -289,7 +289,7 @@ async function download(row) {
   // TikTok binds video files to the page session, so use the same path as a single download.
   if (platform === 'tiktok' && !new URL(item.url).pathname.includes('/photo/')) {
     if (row.sent.has(0)) return;
-    const result = await chrome.runtime.sendMessage({type:'DOWNLOAD_TIKTOK_WORK',url:item.url});
+    const result = await traceflowDownloads.ask({type:'DOWNLOAD_TIKTOK_WORK',url:item.url});
     checkLimit(result);
     if (!result?.ok) throw new Error(result?.error || result?.label || tr('下载失败'));
     await trackDownload(row,0,result.downloadId);
@@ -311,9 +311,9 @@ async function download(row) {
     const extension = images ? FBIGParser.imageUrlExtension(url) :
       asset.pathname.match(/\.(mp4|webm|mov)$/i)?.[1].toLowerCase() || 'mp4';
     const suffix = (images ? '-' + String(i + 1).padStart(2, '0') : '') + (extension ? '.' + extension : '');
-    const result = await chrome.runtime.sendMessage({type:'DOWNLOAD_VIDEO',page:item.url,title:item.title || work.title || '',part:i,of:media.length,url,filename:stem + ' ' + date + suffix});
+    const result = await traceflowDownloads.ask({type:'DOWNLOAD_VIDEO',page:item.url,title:item.title || work.title || '',part:i,of:media.length,url,filename:stem + ' ' + date + suffix});
     checkLimit(result);
-    if (!result?.ok) throw new Error(result?.error || tr('下载失败'));
+    if (!result?.ok) throw new Error(result?.error || result?.label || tr('下载失败'));
     await trackDownload(row,i,result.downloadId);
   }
 }

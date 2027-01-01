@@ -494,7 +494,10 @@
     dockIn(el);
     try {
       // All entry points share the durable browser receipt and library synchronisation.
-      const done = await send({ t: 'tracecut-download', url: info.url, progressId: id });
+      // 后台在下载途中被浏览器停掉时，文件照样在下：接着跟那一个，不当成失败（tracecut/shared/ask.js）
+      const r = await traceflowDownloads.ask({ t: 'tracecut-download', url: info.url, progressId: id });
+      if (!r.ok) throw Object.assign(new Error(r.e || localize(r.error || r.label) || tr('没办成')), { code: r.code, fail: r.fail, reason: r.reason, login: r.login });
+      const done = r.v || r;
       if (closed) return;
       el._busy = false;
       const files = [...(done.downloads || []).map(f => f.id), done.downloadId].filter(Number.isInteger);

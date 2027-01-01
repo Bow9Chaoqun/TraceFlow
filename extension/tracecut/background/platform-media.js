@@ -199,7 +199,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
     return (safe || '作品')+'_'+stamp;
   }
 
-  async function download(url,tabId,published,skip,downloads) {
+  async function download(url,tabId,published,skip,downloads,onStart) {
     const platform = FBIGParser.detectPlatform(url);
     await prepareShareRequests();
     const work = await ({douyin,kuaishou,xiaohongshu:redbook})[platform](url,tabId);
@@ -213,6 +213,7 @@ globalThis.createTraceCutPlatformMedia = (findPageGallery = async () => null, fi
       if ((media.ext === 'mp4') === gallery) throw new Error('媒体类型与作品不符');
       const number = gallery ? '-'+String(index+1).padStart(2,'0') : '';
       try {
+        if (!downloads.length) await onStart?.();
         const id = await startDownload({url:media.url,filename:stem+number+'.'+media.ext,conflictAction:'uniquify'});
         downloads.push({index,id});
       } catch (error) {

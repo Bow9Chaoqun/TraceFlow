@@ -577,7 +577,7 @@ translatePage();
 
     // Resolves to { ok, label } of the way that suits this work; the ways themselves are the ones used before.
     async function download(tell) {
-      const outcome = async (message) => { const reply = await chrome.runtime.sendMessage(message); return { ok: reply?.ok, label: reply?.label || reply?.error }; };
+      const outcome = async (message) => { const reply = await traceflowDownloads.ask(message); return { ok: reply?.ok, label: reply?.ok || reply?.label !== '失败' ? reply?.label || reply?.error : reply.error || reply.label }; };
       if (localMedia) return outcome({ type: 'DOWNLOAD_LOCAL_WORK', url: shareUrl, published: result.unix });
       if (result.platform === 'tiktok' && !hasImages && !result.url?.includes('/photo/')) return outcome({type:'DOWNLOAD_TIKTOK_WORK', url:result.url, videoUrl:result.videoUrl, sourceTabId});
       if (canDelegateToTab) return chrome.tabs.sendMessage(sourceTabId, { type: 'TRIGGER_TAB_DOWNLOAD' });
@@ -700,7 +700,7 @@ translatePage();
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['tracecut/shared/parser.js', 'tracecut/content/content.js']
+          files: ['tracecut/shared/parser.js', 'tracecut/shared/ask.js', 'tracecut/content/content.js']
         });
         if (old()) return;
         const retry = await chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_DATE' });

@@ -2319,7 +2319,11 @@
     // The work's own page and caption go with the file: they name it in the lists and in the library.
     const about = { page: FBIGParser.savedUrl(result.url || location.href), title: captionOf(result) };
     let part = {}; // which file of how many
-    const sendDownload = message => chrome.runtime.sendMessage({...about, ...part, ...message, progressId});
+    // A page blob belongs to this page's own click; everything else can be followed when the background was stopped.
+    const sendDownload = message => {
+      const whole = {...about, ...part, ...message, progressId};
+      return message.type === 'DOWNLOAD_PAGE_BLOB' ? chrome.runtime.sendMessage(whole) : traceflowDownloads.ask(whole);
+    };
     if (FBIGParser.usesLocalMedia(result.platform)) {
       const id = result.targetId || FBIGParser.extractTargetId(result.url || location.href);
       const url = result.platform === 'douyin' && id ? `https://www.douyin.com/video/${id}` : result.url || location.href;
@@ -2330,7 +2334,7 @@
         mediaCache.get(String(targetId))?.mediaType !== 'images') {
       const videoUrl = mediaCache.get(String(targetId))?.videoUrl || result.videoUrl;
       const outcome = await sendDownload({type:'DOWNLOAD_TIKTOK_WORK', url:result.url || location.href, videoUrl});
-      return {ok:outcome?.ok,label:onProgress ? outcome?.label || '失败' : outcome?.error || getDownloadButtonLabel(result)};
+      return {ok:outcome?.ok,label:onProgress ? outcome?.label || '失败' : outcome?.error || getDownloadButtonLabel(result),error:outcome?.error};
     }
     const media = await resolveMediaForCurrentPage(String(targetId));
     const platMap = {
@@ -2379,7 +2383,7 @@
             filename: `${plat}-${result.ymd}-${targetId}-${idxStr}` + (ext ? '.' + ext : '')
           });
           if (resp?.ok) okCount++;
-          else if (onProgress) return {ok:false, label:resp?.label || '失败'};
+          else if (onProgress) return {ok:false, label:resp?.label || '失败', error:resp?.error};
         }
         onProgress?.(okCount === total ? 100 : Math.min(99, Math.round(okCount / total * 100)));
         if (i + 1 < total) await sleep(220);
@@ -2399,7 +2403,15 @@
       url: videoUrl,
       filename
     });
-    return { ok: Boolean(resp?.ok), label: resp?.label || (resp?.ok ? '已开始' : '失败') };
+    if (resp?.unreachable) {
+      // The background does not answer at all: the page saves the file itself.
+      const blob = await fetchMediaBlob(videoUrl);
+      if (blob && blob !== 'limited' && FBIGParser.mediaFileExtension(new Uint8Array(await blob.slice(0, 64).arrayBuffer())) === 'mp4') {
+        triggerBlobDownload(blob, filename);
+        return { ok: true, label: '已保存' };
+      }
+    }
+    return { ok: Boolean(resp?.ok), label: resp?.label || (resp?.ok ? '已开始' : '失败'), error: resp?.error };
   }
 
   // The account signed in on this page, read from what the page itself holds. Shown in the panel only:
@@ -3328,8 +3340,8 @@
         const extension = FBIGParser.imageUrlExtension(counts.cover) || 'jpg';
         const prefix = { instagram: 'ig', facebook: 'fb', tiktok: 'tk', x: 'x' }[platformId];
         // No page address with it: a cover does not make the work count as downloaded.
-        const reply = await chrome.runtime.sendMessage({ type: 'DOWNLOAD_VIDEO', url: counts.cover, title: captionOf(result), filename: `${prefix}-${result.ymd}-${workId}-cover.${extension}` }).catch(() => null);
-        const reason = localize(reply?.label || reply?.error) || tr('下载失败');
+        const reply = await traceflowDownloads.ask({ type: 'DOWNLOAD_VIDEO', url: counts.cover, title: captionOf(result), filename: `${prefix}-${result.ymd}-${workId}-cover.${extension}` }).catch(() => null);
+        const reason = localize(reply?.label === '失败' && reply.error || reply?.label || reply?.error) || tr('下载失败');
         // The button that is there now, if the same work is still shown.
         const shown = now();
         if (shown) {
