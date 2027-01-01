@@ -1,0 +1,37 @@
+{
+  "version": "0.9.4",
+  "notes": {
+    "zh-CN": [
+      "插件：下载途中后台被浏览器停掉时不再误报失败，会接着下完；真失败时写明原因",
+      "客户端读不到要登录的 Instagram、Facebook、X 等作品时，自动交给浏览器插件下载"
+    ],
+    "zh-TW": [
+      "擴充功能：下載途中背景被瀏覽器停掉時不再誤報失敗，會接著下載完；真的失敗時寫明原因",
+      "桌面應用讀不到需要登入的 Instagram、Facebook、X 等作品時，自動交給瀏覽器擴充功能下載"
+    ],
+    "en": [
+      "Extension: a download is no longer reported as failed when the browser stops the extension in the background; real failures now say why",
+      "When the app can’t read an Instagram, Facebook, X or similar post that needs sign-in, the browser extension downloads it instead"
+    ],
+    "ja": [
+      "拡張機能：ダウンロード中にブラウザが拡張機能の処理を止めても、失敗と表示せず最後までダウンロード。本当に失敗したときは理由を表示",
+      "サインインが必要な Instagram、Facebook、X などの投稿をアプリが読み込めないとき、ブラウザの拡張機能が代わりにダウンロード"
+    ],
+    "ko": [
+      "확장 프로그램: 다운로드 중 브라우저가 확장 프로그램을 중지해도 실패로 표시하지 않고 끝까지 다운로드. 실제로 실패하면 이유를 표시",
+      "로그인이 필요한 Instagram, Facebook, X 등의 게시물을 앱이 읽지 못하면 브라우저 확장 프로그램이 대신 다운로드"
+    ],
+    "de": [
+      "Erweiterung: Ein Download gilt nicht mehr als fehlgeschlagen, wenn der Browser die Erweiterung im Hintergrund anhält; echte Fehler nennen jetzt den Grund",
+      "Kann die App einen Beitrag auf Instagram, Facebook, X usw. nicht lesen, weil eine Anmeldung nötig ist, lädt ihn die Browser-Erweiterung herunter"
+    ],
+    "es": [
+      "Extensión: una descarga ya no aparece como fallida cuando el navegador detiene la extensión en segundo plano; los fallos reales indican el motivo",
+      "Si la app no puede leer una publicación de Instagram, Facebook, X, etc. que exige iniciar sesión, la descarga la extensión del navegador"
+    ],
+    "fr": [
+      "Extension : un téléchargement n’est plus signalé comme échoué quand le navigateur arrête l’extension en arrière-plan ; les vrais échecs indiquent la cause",
+      "Quand l’app ne peut pas lire une publication Instagram, Facebook, X, etc. qui exige une connexion, l’extension du navigateur la télécharge"
+    ]
+  }
+}
